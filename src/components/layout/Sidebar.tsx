@@ -1,10 +1,7 @@
 import { Link, NavLink } from 'react-router-dom';
 import {
-  LayoutDashboard, Users, ClipboardList, Briefcase, Package,
-  BookOpen, CalendarDays, ScanLine, BarChart2,
-  Receipt, CreditCard, TrendingDown,
-  Monitor, Bell, LogOut, Settings
-  , ShieldCheck, ScrollText, Landmark
+  LayoutDashboard, Users, BookOpen, CalendarDays, ScanLine, BarChart2,
+  Monitor, Bell, LogOut, Settings, ShieldCheck, ScrollText, Landmark
 } from 'lucide-react';
 import type { MouseEventHandler } from 'react';
 
@@ -39,9 +36,6 @@ const navSections: NavSection[] = [
     title: 'Administration',
     items: [
       { to: '/app/admin/users', label: 'Users & RBAC', icon: <Users size={16} /> },
-      { to: '/app/admin/admissions', label: 'Admissions', icon: <ClipboardList size={16} />, badge: 38 },
-      { to: '/app/admin/hr', label: 'HR & Payroll', icon: <Briefcase size={16} /> },
-      { to: '/app/admin/inventory', label: 'Inventory', icon: <Package size={16} /> },
     ],
   },
   {
@@ -54,18 +48,9 @@ const navSections: NavSection[] = [
     ],
   },
   {
-    title: 'Finance',
-    items: [
-      { to: '/app/finance/fees', label: 'Fee Collection', icon: <Receipt size={16} /> },
-      { to: '/app/finance/payments', label: 'Payments', icon: <CreditCard size={16} /> },
-      { to: '/app/finance/expenses', label: 'Expenses', icon: <TrendingDown size={16} /> },
-    ],
-  },
-  {
     title: 'Portals',
     items: [
       { to: '/app/portals/student', label: 'Student Portal', icon: <Monitor size={16} /> },
-      { to: '/app/portals/parent', label: 'Parent Portal', icon: <Monitor size={16} /> },
       { to: '/app/portals/notifications', label: 'Notifications', icon: <Bell size={16} /> },
     ],
   },
