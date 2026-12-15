@@ -1,7 +1,7 @@
 import { Link, NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, Users, BookOpen, CalendarDays, ScanLine, BarChart2,
-  Monitor, Bell, LogOut, Settings, ShieldCheck, ScrollText, Landmark, GraduationCap, ClipboardCheck
+  Monitor, Bell, LogOut, Settings, ShieldCheck, ScrollText, Landmark, GraduationCap, ClipboardCheck, FlaskConical
 } from 'lucide-react';
 import type { MouseEventHandler } from 'react';
 
@@ -47,6 +47,12 @@ const navSections: NavSection[] = [
       { to: '/app/academic/timetable', label: 'Timetable', icon: <CalendarDays size={16} /> },
       { to: '/app/academic/attendance', label: 'Attendance', icon: <ScanLine size={16} /> },
       { to: '/app/academic/grades', label: 'Gradebook', icon: <BarChart2 size={16} /> },
+    ],
+  },
+  {
+    title: 'Research',
+    items: [
+      { to: '/app/research', label: 'Projects & bibliography', icon: <FlaskConical size={16} /> },
     ],
   },
   {

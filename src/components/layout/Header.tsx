@@ -18,6 +18,7 @@ const routeTitles: Record<string, string> = {
   '/app/academic/attendance': 'Attendance Management',
   '/app/academic/grades': 'Gradebook & GPA',
   '/app/academic/learning': 'Learning & Assignments',
+  '/app/research': 'Research Workspace',
   '/app/finance/fees': 'Fee Collection',
   '/app/finance/payments': 'Payment Gateways',
   '/app/finance/expenses': 'Expense Tracking',
