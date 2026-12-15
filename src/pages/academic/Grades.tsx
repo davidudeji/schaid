@@ -1,4 +1,4 @@
-import { BarChart2, Download, Printer, Star } from 'lucide-react';
+import { AlertTriangle, BarChart2, Download, Printer, Star } from 'lucide-react';
 import { grades, courses } from '../../types/mockData';
 import { useState } from 'react';
 
@@ -11,6 +11,7 @@ const gradeColor = (grade: string) => {
 
 export default function Grades() {
   const [selectedCourse, setSelectedCourse] = useState(courses[0].id);
+  const [weights, setWeights] = useState([30, 30, 40]);
   const course = courses.find(c => c.id === selectedCourse)!;
 
   const avgTotal = grades.reduce((s, g) => s + g.total, 0) / grades.length;
@@ -18,17 +19,20 @@ export default function Grades() {
   const passRate = Math.round((grades.filter(g => g.total >= 50).length / grades.length) * 100);
 
   return (
-    <main className="page">
-      <div className="page-header">
-        <div className="page-header-left">
-          <h1 className="page-title">Gradebook & GPA</h1>
-          <p className="page-subtitle">High-density grade matrix, automatic GPA/CGPA computation, and report cards.</p>
+    <main className="foundation-page">
+      <header className="foundation-header">
+        <div><p>Teaching · {course.code}</p><h1>Gradebook & GPA</h1></div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="foundation-secondary" type="button" id="btn-print-grades"><Printer size={15} />Print cards</button>
+          <button className="foundation-primary" type="button" id="btn-export-grades"><Download size={15} />Export</button>
         </div>
-        <div className="flex gap-2">
-          <button className="btn btn-secondary" id="btn-print-grades"><Printer size={15} />Print Cards</button>
-          <button className="btn btn-primary" id="btn-export-grades"><Download size={15} />Export</button>
+      </header>
+
+      {weights.reduce((sum, weight) => sum + weight, 0) !== 100 && (
+        <div className="auth-notice" role="alert" style={{ borderColor: 'rgba(245,158,11,.25)', background: 'var(--amber-glow)', color: 'var(--amber-400)' }}>
+          <AlertTriangle size={15} />Assessment weights must total 100 before grades can be finalised.
         </div>
-      </div>
+      )}
 
       {/* Course selector */}
       <div className="card">
@@ -43,6 +47,32 @@ export default function Grades() {
             >
               {c.code}
             </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="foundation-panel" style={{ marginBottom: 16, padding: 16 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
+          <div><p className="overview-eyebrow">Assessment policy</p><h2 style={{ color: 'var(--text-primary)', fontSize: 15 }}>Component weights</h2></div>
+          <strong style={{ color: weights.reduce((sum, weight) => sum + weight, 0) === 100 ? 'var(--emerald-400)' : 'var(--amber-400)', fontSize: 13 }}>
+            {weights.reduce((sum, weight) => sum + weight, 0)} / 100
+          </strong>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
+          {['Continuous assessment', 'Midterm', 'Final exam'].map((label, index) => (
+            <label key={label} style={{ display: 'grid', gap: 7, color: 'var(--text-secondary)', fontSize: 12 }}>
+              <span>{label}</span>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                value={weights[index]}
+                onChange={(event) => setWeights((current) => current.map((weight, weightIndex) =>
+                  weightIndex === index ? Number(event.target.value) : weight,
+                ))}
+                style={{ height: 40, border: '1px solid var(--border-medium)', borderRadius: 8, background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 10px' }}
+              />
+            </label>
           ))}
         </div>
       </div>

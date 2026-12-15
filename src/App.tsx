@@ -17,6 +17,7 @@ import AcademicStructure from './pages/academic/AcademicStructure';
 import Timetable from './pages/academic/Timetable';
 import Attendance from './pages/academic/Attendance';
 import Grades from './pages/academic/Grades';
+import Learning from './pages/academic/Learning';
 
 // Finance
 import Fees from './pages/finance/Fees';
@@ -69,6 +70,7 @@ export default function App() {
           <Route path="academic/timetable"  element={<Timetable />} />
           <Route path="academic/attendance" element={<Attendance />} />
           <Route path="academic/grades"     element={<Grades />} />
+          <Route path="academic/learning"     element={<Learning />} />
 
           {/* Finance */}
           <Route path="finance/fees"      element={<Fees />} />
