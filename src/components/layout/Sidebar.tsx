@@ -1,9 +1,10 @@
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, Users, ClipboardList, Briefcase, Package,
   BookOpen, CalendarDays, ScanLine, BarChart2,
   Receipt, CreditCard, TrendingDown,
   Monitor, Bell, LogOut, Settings
+  , ShieldCheck, ScrollText, Landmark
 } from 'lucide-react';
 import type { MouseEventHandler } from 'react';
 
@@ -24,6 +25,14 @@ const navSections: NavSection[] = [
     title: 'Overview',
     items: [
       { to: '/app', label: 'Dashboard', icon: <LayoutDashboard size={16} /> },
+    ],
+  },
+  {
+    title: 'Foundation',
+    items: [
+      { to: '/app/admin/users', label: 'People & roles', icon: <ShieldCheck size={16} /> },
+      { to: '/app/audit', label: 'Audit log', icon: <ScrollText size={16} /> },
+      { to: '/app/platform/institutions', label: 'Institutions', icon: <Landmark size={16} /> },
     ],
   },
   {
@@ -106,9 +115,9 @@ export default function Sidebar({ onNavigate }: { onNavigate?: MouseEventHandler
           <strong>Dr. Amara Osei</strong>
           <span>Administrator</span>
         </div>
-        <button className="topbar-icon-btn" title="Settings" aria-label="Settings">
+        <Link className="topbar-icon-btn" to="/app/profile" title="Settings" aria-label="Settings">
           <Settings size={14} />
-        </button>
+        </Link>
         <button className="topbar-icon-btn" title="Log out" aria-label="Log out">
           <LogOut size={14} />
         </button>

@@ -26,6 +26,16 @@ import Expenses from './pages/finance/Expenses';
 import StudentPortal from './pages/portals/StudentPortal';
 import ParentPortal from './pages/portals/ParentPortal';
 import Notifications from './pages/portals/Notifications';
+import {
+  AcceptInvitation,
+  ChooseInstitution,
+  ConfirmPasswordReset,
+  Login,
+  Profile,
+  RequestPasswordReset,
+} from './pages/FoundationAuth';
+import AuditLog from './pages/AuditLog';
+import PlatformInstitutions from './pages/PlatformInstitutions';
 
 export default function App() {
   return (
@@ -33,10 +43,18 @@ export default function App() {
       <Routes>
         {/* Landing page at root */}
         <Route path="/" element={<LandingPage />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/accept-invitation" element={<AcceptInvitation />} />
+        <Route path="/reset-password" element={<RequestPasswordReset />} />
+        <Route path="/reset-password/confirm" element={<ConfirmPasswordReset />} />
+        <Route path="/choose-institution" element={<ChooseInstitution />} />
 
         {/* App shell — all ERP pages under /app */}
         <Route path="/app" element={<Layout />}>
           <Route index element={<Dashboard />} />
+          <Route path="profile" element={<Profile />} />
+          <Route path="audit" element={<AuditLog />} />
+          <Route path="platform/institutions" element={<PlatformInstitutions />} />
 
           {/* Administration */}
           <Route path="admin/users"      element={<Users />} />

@@ -44,7 +44,7 @@ export default function LandingPage() {
           <Link to="/app/academic/courses" onClick={() => setMobileMenuOpen(false)}>Academics</Link>
           <Link to="/app/portals/student" onClick={() => setMobileMenuOpen(false)}>Student portal</Link>
           <Link to="/app/portals/parent" onClick={() => setMobileMenuOpen(false)}>For families</Link>
-          <Link to="/app" className="site-sign-in" onClick={() => setMobileMenuOpen(false)}>Sign in</Link>
+          <Link to="/login" className="site-sign-in" onClick={() => setMobileMenuOpen(false)}>Sign in</Link>
         </nav>
       </header>
 
