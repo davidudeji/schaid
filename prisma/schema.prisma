@@ -1,0 +1,183 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum InstitutionStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum MembershipStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum AuditAction {
+  AUTH_LOGIN
+  MEMBERSHIP_CHANGED
+  ROLE_CHANGED
+  INSTITUTION_CREATED
+  INSTITUTION_SUSPENDED
+  INSTITUTION_REACTIVATED
+  GRADE_OVERRIDE
+  TIMETABLE_OVERRIDE
+  DATA_EXPORT
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique @db.VarChar(254)
+  name         String       @db.VarChar(100)
+  passwordHash String
+  memberships  Membership[]
+  auditEntries AuditEntry[]  @relation("AuditActor")
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([email])
+}
+
+model Institution {
+  id          String             @id @default(cuid())
+  name        String             @db.VarChar(160)
+  shortCode   String             @unique @db.VarChar(12)
+  country     String             @db.VarChar(80)
+  timeZone    String             @default("UTC")
+  status      InstitutionStatus  @default(PENDING)
+  memberships Membership[]
+  academicSession AcademicSession[]
+  semesters     Semester[]
+  courses       Course[]
+  auditEntries AuditEntry[]
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+}
+
+model Permission {
+  id          String @id @default(cuid())
+  key         String @unique
+  description String
+  rolePermissions RolePermission[]
+}
+
+model Role {
+  id          String @id @default(cuid())
+  key         String @unique
+  name        String
+  rolePermissions RolePermission[]
+  membershipRoles MembershipRole[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model Membership {
+  id             String           @id @default(cuid())
+  institutionId  String
+  userId         String
+  status         MembershipStatus @default(ACTIVE)
+  institution    Institution      @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roles          MembershipRole[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@unique([institutionId, userId])
+  @@index([userId, status])
+  @@index([institutionId, status])
+}
+
+model MembershipRole {
+  membershipId String
+  roleId       String
+  membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([membershipId, roleId])
+  @@index([roleId])
+}
+
+model AcademicSession {
+  id            String       @id @default(cuid())
+  institutionId String
+  name          String
+  startDate     DateTime
+  endDate       DateTime
+  status        String       @default("DRAFT")
+  institution   Institution  @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  semesters     Semester[]
+  courses       Course[]
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@unique([institutionId, name])
+  @@index([institutionId, status])
+}
+
+model Semester {
+  id            String          @id @default(cuid())
+  institutionId String
+  sessionId     String
+  name          String
+  startDate     DateTime
+  endDate       DateTime
+  status        String          @default("DRAFT")
+  session       AcademicSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  institution   Institution     @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@unique([institutionId, sessionId, name])
+  @@index([institutionId, status])
+  @@index([sessionId])
+}
+
+model Course {
+  id            String          @id @default(cuid())
+  institutionId String
+  sessionId     String
+  code          String
+  title         String
+  credits       Int
+  status        String          @default("ACTIVE")
+  session       AcademicSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  institution   Institution     @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@unique([institutionId, code])
+  @@index([institutionId, status])
+  @@index([sessionId])
+}
+
+model AuditEntry {
+  id            String      @id @default(cuid())
+  institutionId String
+  actorId       String?
+  actor         User?       @relation("AuditActor", fields: [actorId], references: [id])
+  institution   Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  action        AuditAction
+  entityType    String
+  entityId      String
+  requestId     String
+  summary       Json
+  createdAt     DateTime    @default(now())
+
+  @@index([institutionId, createdAt])
+  @@index([institutionId, action, createdAt])
+}

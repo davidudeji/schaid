@@ -1,0 +1,45 @@
+import { PrismaClient } from '@prisma/client';
+const prisma = new PrismaClient();
+async function main() {
+    const permissions = [
+        ['institution.read', 'Read institution metadata'],
+        ['institution.manage', 'Manage institution lifecycle and settings'],
+        ['user.invite', 'Invite institution users'],
+        ['role.assign', 'Assign membership roles'],
+        ['academic.manage', 'Manage academic structure'],
+        ['audit.read', 'Read institution audit logs'],
+    ];
+    for (const [key, description] of permissions) {
+        await prisma.permission.upsert({
+            where: { key },
+            update: { description },
+            create: { key, description },
+        });
+    }
+    for (const key of ['super_admin', 'school_admin', 'department_admin', 'lecturer', 'student', 'research_supervisor', 'researcher']) {
+        await prisma.role.upsert({
+            where: { key },
+            update: { name: key.replace('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase()) },
+            create: { key, name: key.replace('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase()) },
+        });
+    }
+    await prisma.institution.upsert({
+        where: { shortCode: 'ATU' },
+        update: {},
+        create: {
+            name: 'Accra Technical University',
+            shortCode: 'ATU',
+            country: 'Ghana',
+            timeZone: 'Africa/Accra',
+            status: 'ACTIVE',
+        },
+    });
+}
+main()
+    .catch((error) => {
+    console.error(error);
+    process.exit(1);
+})
+    .finally(async () => {
+    await prisma.$disconnect();
+});
