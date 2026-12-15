@@ -39,6 +39,7 @@ import {
 } from './pages/FoundationAuth';
 import AuditLog from './pages/AuditLog';
 import PlatformInstitutions from './pages/PlatformInstitutions';
+import ReleaseReadiness from './pages/ReleaseReadiness';
 
 export default function App() {
   return (
@@ -57,6 +58,7 @@ export default function App() {
           <Route index element={<Dashboard />} />
           <Route path="profile" element={<Profile />} />
           <Route path="audit" element={<AuditLog />} />
+          <Route path="release" element={<ReleaseReadiness />} />
           <Route path="platform/institutions" element={<PlatformInstitutions />} />
 
           {/* Administration */}

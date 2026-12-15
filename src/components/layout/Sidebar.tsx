@@ -1,7 +1,7 @@
 import { Link, NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, Users, BookOpen, CalendarDays, ScanLine, BarChart2,
-  Monitor, Bell, LogOut, Settings, ShieldCheck, ScrollText, Landmark, GraduationCap, ClipboardCheck, FlaskConical
+  Monitor, Bell, LogOut, Settings, ShieldCheck, ScrollText, Landmark, GraduationCap, ClipboardCheck, FlaskConical, Rocket
 } from 'lucide-react';
 import type { MouseEventHandler } from 'react';
 
@@ -30,6 +30,7 @@ const navSections: NavSection[] = [
       { to: '/app/admin/users', label: 'People & roles', icon: <ShieldCheck size={16} /> },
       { to: '/app/audit', label: 'Audit log', icon: <ScrollText size={16} /> },
       { to: '/app/platform/institutions', label: 'Institutions', icon: <Landmark size={16} /> },
+      { to: '/app/release', label: 'Release readiness', icon: <Rocket size={16} /> },
     ],
   },
   {

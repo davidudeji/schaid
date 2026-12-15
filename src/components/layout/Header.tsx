@@ -7,6 +7,7 @@ const routeTitles: Record<string, string> = {
   '/app': 'Dashboard',
   '/app/profile': 'Profile & Preferences',
   '/app/audit': 'Audit log',
+  '/app/release': 'Pilot Release Readiness',
   '/app/platform/institutions': 'Institution administration',
   '/app/admin/users': 'User Management & RBAC',
   '/app/admin/admissions': 'Admissions Portal',
