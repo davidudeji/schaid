@@ -13,6 +13,7 @@ import Inventory from './pages/admin/Inventory';
 
 // Academic
 import Courses from './pages/academic/Courses';
+import AcademicStructure from './pages/academic/AcademicStructure';
 import Timetable from './pages/academic/Timetable';
 import Attendance from './pages/academic/Attendance';
 import Grades from './pages/academic/Grades';
@@ -63,6 +64,7 @@ export default function App() {
           <Route path="admin/inventory"  element={<Inventory />} />
 
           {/* Academic */}
+          <Route path="academic/structure" element={<AcademicStructure />} />
           <Route path="academic/courses"    element={<Courses />} />
           <Route path="academic/timetable"  element={<Timetable />} />
           <Route path="academic/attendance" element={<Attendance />} />

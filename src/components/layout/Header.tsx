@@ -13,6 +13,7 @@ const routeTitles: Record<string, string> = {
   '/app/admin/hr': 'HR & Payroll',
   '/app/admin/inventory': 'Inventory & Assets',
   '/app/academic/courses': 'Course & Curriculum',
+  '/app/academic/structure': 'Academic Structure',
   '/app/academic/timetable': 'Timetable & Scheduling',
   '/app/academic/attendance': 'Attendance Management',
   '/app/academic/grades': 'Gradebook & GPA',
