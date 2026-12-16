@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from './lib/auth.tsx';
 import App from './App.tsx';
 import './index.css';
-import './styles/block-theme.css';
+import './styles/brand-theme.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {

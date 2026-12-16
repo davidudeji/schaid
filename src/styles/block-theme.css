@@ -102,6 +102,19 @@ body {
   gap: 4px;
 }
 
+.schaid-logo-img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  flex-shrink: 0;
+  display: block;
+}
+
+.schaid-logo-img-lg {
+  width: 56px;
+  height: 56px;
+}
+
 /* ---------- Landing Page (Editorial & Calm) ---------- */
 .block-landing {
   min-height: 100vh;

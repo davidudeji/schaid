@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import type { MouseEventHandler } from 'react';
 import { useAuth } from '../../lib/auth';
+import schaidLogo from '../../assets/schaid.png';
 
 interface NavItem {
   to: string;
@@ -80,9 +81,7 @@ export default function Sidebar({ onNavigate }: { onNavigate?: MouseEventHandler
   return (
     <aside className="sidebar">
       <div className="sidebar-logo">
-        <div className="sidebar-logo-mark" aria-hidden="true">
-          {Array.from({ length: 9 }, (_, index) => <span key={index} />)}
-        </div>
+        <img src={schaidLogo} alt="" className="schaid-logo-img" />
         <div className="sidebar-logo-text">
           <strong>Schaid</strong>
           <span>ERP Platform</span>

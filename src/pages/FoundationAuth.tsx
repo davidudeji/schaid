@@ -7,13 +7,12 @@ import {
 } from 'lucide-react';
 import { apiFetch, ApiClientError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import schaidLogo from '../assets/schaid.png';
 
 function Brand() {
   return (
     <Link to="/" className="auth-brand" aria-label="Schaid home">
-      <span className="block-mark" aria-hidden="true">
-        {Array.from({ length: 9 }, (_, index) => <span key={index} />)}
-      </span>
+      <img src={schaidLogo} alt="" className="schaid-logo-img" />
       <span>SCHAID</span>
     </Link>
   );
