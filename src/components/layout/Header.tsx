@@ -16,7 +16,7 @@ const routeTitles: Record<string, string> = {
   '/app/academic/timetable': 'Timetable & Scheduling',
   '/app/academic/attendance': 'Attendance Management',
   '/app/academic/grades': 'Gradebook & Assessment',
-  '/app/academic/learning': 'Learning & Assignments',
+  '/app/academic/learning': 'Learning workspace',
   '/app/research': 'Research Workspace',
   '/app/portals/student': 'Student Portal',
   '/app/portals/notifications': 'Notifications',

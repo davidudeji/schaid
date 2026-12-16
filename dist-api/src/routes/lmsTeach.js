@@ -682,6 +682,44 @@ export function createLmsTeachRouter(store) {
             next(error);
         }
     });
+    // Course Announcements
+    router.get('/lms/classes/:classId/announcements', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const cls = assertClassAccess(request, String(request.params.classId), 'learn');
+            const items = store.announcements
+                .filter((announcement) => announcement.institutionId === cls.institutionId && announcement.classId === cls.id)
+                .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt));
+            response.json({ items });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.post('/lms/classes/:classId/announcements', requireAuth, requireTenant, requirePerm('lms.manage'), (request, response, next) => {
+        try {
+            const cls = assertClassAccess(request, String(request.params.classId), 'teach');
+            const input = z.object({
+                title: z.string().trim().min(1).max(160),
+                body: z.string().trim().min(1).max(5000),
+                pinned: z.boolean().default(false),
+            }).parse(request.body);
+            const announcement = {
+                id: `ann_${randomUUID().slice(0, 8)}`,
+                institutionId: cls.institutionId,
+                classId: cls.id,
+                authorId: request.appAuth.userId,
+                title: input.title,
+                body: input.body,
+                pinned: input.pinned,
+                createdAt: new Date().toISOString(),
+            };
+            store.announcements.push(announcement);
+            response.status(201).json({ announcement });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
     // Private Student Notes (LMS-010, AC-LMS-012)
     router.get('/lms/classes/:classId/notes', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
         try {

@@ -46,7 +46,7 @@ const navSections: NavSection[] = [
     items: [
       { to: '/app/academic/structure', label: 'Academic structure', icon: <GraduationCap size={16} /> },
       { to: '/app/academic/courses', label: 'My Courses', icon: <BookOpen size={16} /> },
-      { to: '/app/academic/learning', label: 'Assignments & Syllabus', icon: <ClipboardCheck size={16} /> },
+      { to: '/app/academic/learning', label: 'Learning workspace', icon: <ClipboardCheck size={16} /> },
       { to: '/app/academic/timetable', label: 'Timetable', icon: <CalendarDays size={16} /> },
       { to: '/app/academic/attendance', label: 'Attendance', icon: <ScanLine size={16} /> },
       { to: '/app/academic/grades', label: 'Gradebook', icon: <BarChart2 size={16} /> },

@@ -5,10 +5,13 @@ import {
   CheckCircle2,
   Circle,
   FileText,
+  Megaphone,
   MessageSquare,
   Paperclip,
   Plus,
   Send,
+  StickyNote,
+  Trophy,
   Upload,
   Volume2,
   X,
@@ -55,6 +58,39 @@ interface DiscussionItem {
   title: string;
   body: string;
   moduleId?: string;
+  createdAt: string;
+}
+
+interface NoteItem {
+  id: string;
+  title: string;
+  content: string;
+  lessonId?: string;
+  updatedAt: string;
+}
+
+interface QuizItem {
+  id: string;
+  title: string;
+  timeLimitMin: number;
+  maxAttempts: number;
+  opensAt: string;
+  closesAt: string;
+  status: 'PUBLISHED' | 'DRAFT' | 'CLOSED';
+  questions: Array<{
+    id: string;
+    questionType: 'single_choice' | 'multiple_choice' | 'true_false';
+    prompt: string;
+    options: string[];
+    points: number;
+  }>;
+}
+
+interface AnnouncementItem {
+  id: string;
+  title: string;
+  body: string;
+  pinned: boolean;
   createdAt: string;
 }
 
@@ -144,6 +180,47 @@ const initialDiscussions: DiscussionItem[] = [
   },
 ];
 
+const initialNotes: NoteItem[] = [
+  {
+    id: 'note_1',
+    title: 'Tenant isolation reminder',
+    content: 'Verify tenant ownership on the server and use 404 for cross-tenant lookups.',
+    lessonId: 'mod_1',
+    updatedAt: '2026-12-10T10:30:00.000Z',
+  },
+];
+
+const initialQuizzes: QuizItem[] = [
+  {
+    id: 'qz_1',
+    title: 'Week 1 Tenancy Check',
+    timeLimitMin: 15,
+    maxAttempts: 2,
+    opensAt: '2026-12-01T00:00:00.000Z',
+    closesAt: '2027-01-30T23:59:00.000Z',
+    status: 'PUBLISHED',
+    questions: [
+      {
+        id: 'q1',
+        questionType: 'single_choice',
+        prompt: 'Which HTTP status should a cross-tenant resource lookup return?',
+        options: ['200', '404', '500'],
+        points: 10,
+      },
+    ],
+  },
+];
+
+const initialAnnouncements: AnnouncementItem[] = [
+  {
+    id: 'ann_1',
+    title: 'Welcome to CS-301',
+    body: 'Please review Module 1 before Friday.',
+    pinned: true,
+    createdAt: '2026-12-10T08:00:00.000Z',
+  },
+];
+
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -157,12 +234,18 @@ export default function Learning() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCode = searchParams.get('course') ?? seedCourses[0].code;
   const [selectedCourseCode, setSelectedCourseCode] = useState(initialCode);
-  const [tab, setTab] = useState<'info' | 'syllabus' | 'assessments' | 'discussions'>('syllabus');
+  const [tab, setTab] = useState<'info' | 'syllabus' | 'assessments' | 'quizzes' | 'notes' | 'announcements' | 'discussions'>('syllabus');
 
   const [modules, setModules] = useState<SyllabusModule[]>(initialModules);
   const [materials, setMaterials] = useState<CourseMaterialItem[]>(initialMaterials);
   const [assignments, setAssignments] = useState<AssignmentItem[]>(initialAssignments);
   const [discussions, setDiscussions] = useState<DiscussionItem[]>(initialDiscussions);
+  const [notes, setNotes] = useState<NoteItem[]>(initialNotes);
+  const [quizzes, setQuizzes] = useState<QuizItem[]>(initialQuizzes);
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>(initialAnnouncements);
+  const [activeQuiz, setActiveQuiz] = useState<QuizItem | null>(null);
+  const [quizAnswers, setQuizAnswers] = useState<Record<string, string[]>>({});
+  const [quizScore, setQuizScore] = useState<number | null>(null);
 
   const [readerMaterial, setReaderMaterial] = useState<ReaderMaterial | null>(null);
   const [moduleModalOpen, setModuleModalOpen] = useState(false);
@@ -182,7 +265,10 @@ export default function Learning() {
       apiFetch<{ items: CourseMaterialItem[] }>('/lms/classes/cls_cs301_a/materials'),
       apiFetch<{ items: AssignmentItem[] }>('/lms/classes/cls_cs301_a/assignments'),
       apiFetch<{ items: DiscussionItem[] }>('/lms/classes/cls_cs301_a/discussions'),
-    ]).then(([modsRes, matsRes, asgRes, discRes]) => {
+      apiFetch<{ items: NoteItem[] }>('/lms/classes/cls_cs301_a/notes'),
+      apiFetch<{ items: QuizItem[] }>('/lms/classes/cls_cs301_a/quizzes'),
+      apiFetch<{ items: AnnouncementItem[] }>('/lms/classes/cls_cs301_a/announcements'),
+    ]).then(([modsRes, matsRes, asgRes, discRes, notesRes, quizzesRes, announcementsRes]) => {
       if (cancelled) return;
       if (modsRes.status === 'fulfilled' && modsRes.value.items.length > 0) {
         setModules(
@@ -208,6 +294,15 @@ export default function Learning() {
       }
       if (discRes.status === 'fulfilled' && discRes.value.items.length > 0) {
         setDiscussions(discRes.value.items);
+      }
+      if (notesRes.status === 'fulfilled' && notesRes.value.items.length > 0) {
+        setNotes(notesRes.value.items);
+      }
+      if (quizzesRes.status === 'fulfilled' && quizzesRes.value.items.length > 0) {
+        setQuizzes(quizzesRes.value.items);
+      }
+      if (announcementsRes.status === 'fulfilled' && announcementsRes.value.items.length > 0) {
+        setAnnouncements(announcementsRes.value.items);
       }
     });
     return () => {
@@ -475,6 +570,108 @@ export default function Learning() {
     formEl.reset();
   }
 
+  async function handleSaveNote(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const title = String(form.get('title') ?? '').trim();
+    const content = String(form.get('content') ?? '').trim();
+    if (!title || !content) return;
+
+    if (getStoredToken()) {
+      try {
+        const res = await apiFetch<{ note: NoteItem }>('/lms/classes/cls_cs301_a/notes', {
+          method: 'POST',
+          body: JSON.stringify({ title, content }),
+        });
+        setNotes((list) => [res.note, ...list]);
+        setNotice('Private note saved.');
+        event.currentTarget.reset();
+        return;
+      } catch (err) {
+        if (err instanceof ApiClientError) setNotice(err.message);
+        return;
+      }
+    }
+
+    setNotes((list) => [
+      { id: `note_${Date.now()}`, title, content, updatedAt: new Date().toISOString() },
+      ...list,
+    ]);
+    setNotice('Private note saved.');
+    event.currentTarget.reset();
+  }
+
+  async function startQuiz(quiz: QuizItem) {
+    setQuizScore(null);
+    setQuizAnswers({});
+    setActiveQuiz(quiz);
+  }
+
+  async function submitQuiz() {
+    if (!activeQuiz) return;
+    if (getStoredToken()) {
+      try {
+        const started = await apiFetch<{ attempt: { id: string } }>(`/lms/quizzes/${activeQuiz.id}/attempts`, {
+          method: 'POST',
+        });
+        await apiFetch(`/lms/attempts/${started.attempt.id}/answers`, {
+          method: 'PUT',
+          body: JSON.stringify({ answers: quizAnswers }),
+        });
+        const submitted = await apiFetch<{ attempt: { score: number } }>(`/lms/attempts/${started.attempt.id}/submit`, {
+          method: 'POST',
+        });
+        setQuizScore(submitted.attempt.score);
+        setNotice(`Quiz submitted. Score: ${submitted.attempt.score}`);
+        return;
+      } catch (err) {
+        if (err instanceof ApiClientError) setNotice(err.message);
+        return;
+      }
+    }
+
+    let score = 0;
+    for (const question of activeQuiz.questions) {
+      const given = [...(quizAnswers[question.id] ?? [])].sort();
+      const correct = question.options.filter((option) => option === '404');
+      if (given.length === correct.length && given.every((value, index) => value === correct[index])) {
+        score += question.points;
+      }
+    }
+    setQuizScore(score);
+  }
+
+  async function handlePostAnnouncement(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const title = String(form.get('title') ?? '').trim();
+    const body = String(form.get('body') ?? '').trim();
+    if (!title || !body) return;
+
+    if (getStoredToken()) {
+      try {
+        const res = await apiFetch<{ announcement: AnnouncementItem }>('/lms/classes/cls_cs301_a/announcements', {
+          method: 'POST',
+          body: JSON.stringify({ title, body, pinned: form.get('pinned') === 'on' }),
+        });
+        setAnnouncements((list) => [res.announcement, ...list]);
+        setNotice('Course announcement published.');
+        event.currentTarget.reset();
+        return;
+      } catch (err) {
+        if (err instanceof ApiClientError) setNotice(err.message);
+        return;
+      }
+    }
+
+    setAnnouncements((list) => [
+      { id: `ann_${Date.now()}`, title, body, pinned: form.get('pinned') === 'on', createdAt: new Date().toISOString() },
+      ...list,
+    ]);
+    setNotice('Course announcement published.');
+    event.currentTarget.reset();
+  }
+
   return (
     <main className="foundation-page">
       <header className="foundation-header">
@@ -528,6 +725,9 @@ export default function Learning() {
           ['info', 'Course Info'],
           ['syllabus', 'Syllabus Materials'],
           ['assessments', 'Assessments'],
+          ['quizzes', 'Quizzes'],
+          ['notes', 'Private Notes'],
+          ['announcements', 'Announcements'],
           ['discussions', `Questions & Discussion (${discussions.length})`],
         ] as const).map(([key, label]) => (
           <button
@@ -729,7 +929,121 @@ export default function Learning() {
         </section>
       )}
 
-      {/* Tab 4: Questions & Discussion */}
+      {/* Tab 4: Quizzes */}
+      {tab === 'quizzes' && (
+        <section className="foundation-panel" style={{ padding: 16, display: 'grid', gap: 12 }}>
+          {activeQuiz ? (
+            <div style={{ display: 'grid', gap: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                <div>
+                  <p style={{ margin: '0 0 4px', color: 'var(--text-muted)', fontSize: 12 }}>Assessment in progress</p>
+                  <h2 style={{ margin: 0, fontSize: 18 }}>{activeQuiz.title}</h2>
+                </div>
+                <button type="button" className="foundation-secondary" onClick={() => { setActiveQuiz(null); setQuizScore(null); }}>Exit quiz</button>
+              </div>
+              {quizScore !== null ? (
+                <div style={{ border: '1px solid var(--status-success-bg)', background: 'var(--status-success-bg)', borderRadius: 12, padding: 20 }}>
+                  <Trophy size={22} style={{ color: 'var(--status-success-fg)' }} />
+                  <h3 style={{ margin: '8px 0 4px' }}>Submitted</h3>
+                  <strong style={{ color: 'var(--status-success-fg)' }}>Score: {quizScore} points</strong>
+                </div>
+              ) : activeQuiz.questions.map((question, index) => (
+                <fieldset key={question.id} style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 16, display: 'grid', gap: 8 }}>
+                  <legend style={{ padding: '0 8px', fontSize: 13, color: 'var(--text-muted)' }}>Question {index + 1} · {question.points} points</legend>
+                  <strong>{question.prompt}</strong>
+                  {question.options.map((option) => (
+                    <label key={option} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                      <input
+                        type={question.questionType === 'multiple_choice' ? 'checkbox' : 'radio'}
+                        name={question.id}
+                        checked={(quizAnswers[question.id] ?? []).includes(option)}
+                        onChange={(event) => {
+                          setQuizAnswers((answers) => {
+                            const current = answers[question.id] ?? [];
+                            if (question.questionType === 'multiple_choice') {
+                              return { ...answers, [question.id]: event.target.checked ? [...current, option] : current.filter((value) => value !== option) };
+                            }
+                            return { ...answers, [question.id]: [option] };
+                          });
+                        }}
+                      />
+                      {option}
+                    </label>
+                  ))}
+                </fieldset>
+              ))}
+              {quizScore === null && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button type="button" className="foundation-primary" onClick={submitQuiz}>Submit quiz</button>
+                </div>
+              )}
+            </div>
+          ) : (
+            quizzes.map((quiz) => (
+              <article key={quiz.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
+                <div>
+                  <strong style={{ display: 'block' }}>{quiz.title}</strong>
+                  <small style={{ color: 'var(--text-muted)' }}>{quiz.timeLimitMin} minutes · {quiz.maxAttempts} attempt(s)</small>
+                </div>
+                <button type="button" className="foundation-primary" onClick={() => startQuiz(quiz)}>Start quiz</button>
+              </article>
+            ))
+          )}
+        </section>
+      )}
+
+      {/* Tab 5: Private Notes */}
+      {tab === 'notes' && (
+        <section style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 0.8fr) minmax(320px, 1.2fr)', gap: 16 }}>
+          <form className="foundation-panel" onSubmit={handleSaveNote} style={{ padding: 16, display: 'grid', gap: 10, alignContent: 'start' }}>
+            <h2 style={{ margin: 0, fontSize: 15 }}>Add private note</h2>
+            <input name="title" required placeholder="Note title" style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 12px' }} />
+            <textarea name="content" required placeholder="Capture key ideas or questions..." style={{ minHeight: 150, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: 12, resize: 'vertical' }} />
+            <button type="submit" className="foundation-primary"><StickyNote size={14} /> Save note</button>
+          </form>
+          <div className="foundation-panel" style={{ padding: 16, display: 'grid', gap: 10 }}>
+            {notes.length === 0 ? (
+              <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>No private notes yet.</p>
+            ) : notes.map((note) => (
+              <article key={note.id} style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <strong>{note.title}</strong>
+                  <small style={{ color: 'var(--text-muted)' }}>{new Date(note.updatedAt).toLocaleDateString()}</small>
+                </div>
+                <p style={{ margin: '8px 0 0', color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', fontSize: 13 }}>{note.content}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Tab 6: Announcements */}
+      {tab === 'announcements' && (
+        <section style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 0.8fr) minmax(320px, 1.2fr)', gap: 16 }}>
+          <form className="foundation-panel" onSubmit={handlePostAnnouncement} style={{ padding: 16, display: 'grid', gap: 10, alignContent: 'start' }}>
+            <h2 style={{ margin: 0, fontSize: 15 }}>Publish announcement</h2>
+            <input name="title" required placeholder="Announcement title" style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 12px' }} />
+            <textarea name="body" required placeholder="Write an update for the course..." style={{ minHeight: 120, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: 12, resize: 'vertical' }} />
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+              <input name="pinned" type="checkbox" /> Pin to the top
+            </label>
+            <button type="submit" className="foundation-primary"><Megaphone size={14} /> Publish</button>
+          </form>
+          <div className="foundation-panel" style={{ padding: 16, display: 'grid', gap: 10 }}>
+            {announcements.map((announcement) => (
+              <article key={announcement.id} style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <strong>{announcement.pinned ? 'Pinned · ' : ''}{announcement.title}</strong>
+                  <small style={{ color: 'var(--text-muted)' }}>{new Date(announcement.createdAt).toLocaleDateString()}</small>
+                </div>
+                <p style={{ margin: '8px 0 0', color: 'var(--text-secondary)', fontSize: 13 }}>{announcement.body}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Tab 7: Questions & Discussion */}
       {tab === 'discussions' && (
         <section style={{ display: 'grid', gap: 16 }}>
           <form className="foundation-panel" onSubmit={handlePostDiscussion} style={{ padding: 16, display: 'grid', gap: 12 }}>
