@@ -21,11 +21,16 @@ async function main() {
   }
 
   for (const key of ['super_admin', 'school_admin', 'department_admin', 'lecturer', 'student', 'research_supervisor', 'researcher']) {
-    await prisma.role.upsert({
-      where: { key },
-      update: { name: key.replace('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase()) },
-      create: { key, name: key.replace('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase()) },
-    });
+    const existing = await prisma.role.findFirst({ where: { institutionId: null, key } });
+    if (!existing) {
+      await prisma.role.create({
+        data: {
+          key,
+          name: key.replace('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase()),
+          isSystem: true,
+        },
+      });
+    }
   }
 
   await prisma.institution.upsert({

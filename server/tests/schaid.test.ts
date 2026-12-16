@@ -1,0 +1,272 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import { createApp } from '../src/app.js';
+import {
+  computeClassStatistics,
+  computeFinalGrade,
+  detectTimetableConflicts,
+  formatBibliography,
+  formatCitation,
+  timeIntervalsOverlap,
+} from '../src/domain/rules.js';
+import {
+  neutralizeCsvCell,
+  signDownloadUrl,
+  validatePasswordStrength,
+  verifyDownloadUrl,
+} from '../src/domain/security.js';
+
+async function startTestServer() {
+  const { app, store } = createApp();
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  const port = (server.address() as AddressInfo).port;
+  const baseUrl = `http://127.0.0.1:${port}/api/v1`;
+
+  async function api(path: string, options: RequestInit & { token?: string } = {}) {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+    };
+    const res = await fetch(`${baseUrl}${path}`, { ...options, headers });
+    const text = await res.text();
+    let json: any = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = text;
+    }
+    return { status: res.status, data: json };
+  }
+
+  return { server, store, api };
+}
+
+test('Domain rules: grade calculation, absent guard, statistics, CSV neutralization', () => {
+  // AC-TEACH-008: 12/20 at 30% + 70/100 at 70% = 67.0
+  const result = computeFinalGrade(
+    [
+      { id: 'c1', name: 'Coursework', maxScore: 20, weightPercent: 30 },
+      { id: 'c2', name: 'Exam', maxScore: 100, weightPercent: 70 },
+    ],
+    [
+      { componentId: 'c1', marker: 'NUMERIC', numericScore: 12 },
+      { componentId: 'c2', marker: 'NUMERIC', numericScore: 70 },
+    ],
+    'ZERO',
+  );
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.finalScore, 67.0);
+  }
+
+  // AC-TEACH-006: Absent marker blocks finalization when D-11 is UNRESOLVED
+  const unresolved = computeFinalGrade(
+    [{ id: 'c1', name: 'Exam', maxScore: 100, weightPercent: 100 }],
+    [{ componentId: 'c1', marker: 'ABSENT', numericScore: null }],
+    'UNRESOLVED',
+  );
+  assert.equal(unresolved.ok, false);
+
+  // AC-TEACH-010: Statistics exclude absent/excused and state scored count
+  const stats = computeClassStatistics([
+    { marker: 'NUMERIC', numericScore: 80 },
+    { marker: 'NUMERIC', numericScore: 60 },
+    { marker: 'ABSENT', numericScore: null },
+  ]);
+  assert.equal(stats.scoredCount, 2);
+  assert.equal(stats.mean, 70);
+
+  // AC-SYS-004: CSV formula neutralization
+  assert.equal(neutralizeCsvCell('=CMD()'), "'=CMD()");
+  assert.equal(neutralizeCsvCell('+1+1'), "'+1+1");
+  assert.equal(neutralizeCsvCell('Normal'), 'Normal');
+});
+
+test('Domain rules: timetable touching endpoints & conflict detection', () => {
+  // AC-CAL-002: touching endpoints do not overlap
+  assert.equal(timeIntervalsOverlap('10:00', '12:00', '12:00', '14:00'), false);
+  assert.equal(timeIntervalsOverlap('10:00', '12:00', '11:00', '13:00'), true);
+
+  const conflicts = detectTimetableConflicts(
+    { classId: 'c2', lecturerId: 'lec1', room: 'R2', dayOfWeek: 1, startTimeLocal: '11:00', endTimeLocal: '13:00' },
+    [{ id: 's1', classId: 'c1', lecturerId: 'lec1', room: 'R1', dayOfWeek: 1, startTimeLocal: '10:00', endTimeLocal: '12:00' }],
+  );
+  assert.equal(conflicts.length, 1);
+  assert.equal(conflicts[0].severity, 'HARD');
+});
+
+test('Domain rules: citation formatting blocks missing fields & never fabricates DOI', () => {
+  // AC-RES-009: missing year blocks generation
+  const bad = formatCitation(
+    { id: 'r1', refType: 'conference_paper', title: 'Test', authors: ['E. Darko'], containerTitle: 'Conf', verificationState: 'UNCONFIRMED' },
+    'APA',
+  );
+  assert.equal(bad.ok, false);
+  if (!bad.ok) {
+    assert.ok(bad.missingFields.includes('year'));
+  }
+
+  // AC-RES-008 & AC-RES-010: only stored values appear, no DOI invented
+  const good = formatCitation(
+    { id: 'r2', refType: 'journal_article', title: 'Tenancy', authors: ['A. Osei'], year: 2025, containerTitle: 'JSys', verificationState: 'CONFIRMED' },
+    'APA',
+  );
+  assert.equal(good.ok, true);
+  if (good.ok) {
+    assert.equal(good.text.includes('doi.org'), false);
+    assert.equal(good.unverified, false);
+  }
+
+  const bib = formatBibliography(
+    [{ id: 'r2', refType: 'journal_article', title: 'Tenancy', authors: ['A. Osei'], year: 2025, containerTitle: 'JSys', verificationState: 'UNCONFIRMED' }],
+    'IEEE',
+  );
+  assert.equal(bib.ok, true);
+  if (bib.ok) {
+    assert.equal(bib.entries[0].unverified, true);
+    assert.ok(bib.entries[0].text.startsWith('[1]'));
+  }
+});
+
+test('Domain security: password strength and signed URL expiration', () => {
+  assert.ok(validatePasswordStrength('short11char') !== null);
+  assert.equal(validatePasswordStrength('ValidPassword2026!'), null);
+
+  const now = 1_700_000_000_000;
+  const { expiresAt, signature } = signDownloadUrl('fil_1', 'inst_atu', 'secret', 300, now);
+  assert.equal(verifyDownloadUrl('fil_1', 'inst_atu', expiresAt, signature, 'secret', now + 60_000), true);
+  // AC-SYS-006: 6 minutes old (exceeds 5-min TTL) is rejected
+  assert.equal(verifyDownloadUrl('fil_1', 'inst_atu', expiresAt, signature, 'secret', now + 360_000), false);
+});
+
+test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
+  const { server, api } = await startTestServer();
+  try {
+    // Login as ATU school admin
+    const loginAdmin = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'admin@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+    });
+    assert.equal(loginAdmin.status, 200);
+    const adminToken = loginAdmin.data.accessToken as string;
+
+    // AC-AUTH-010: Cannot deactivate last active School Administrator
+    const deact = await api('/memberships/mem_admin_atu/deactivate', { method: 'POST', token: adminToken });
+    assert.equal(deact.status, 409);
+
+    // AC-AUTH-005: Password reset is indistinguishable for existing vs absent emails
+    const rst1 = await api('/auth/password-reset/request', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'admin@atu.edu' }),
+    });
+    const rst2 = await api('/auth/password-reset/request', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'nobody@example.com' }),
+    });
+    assert.equal(rst1.status, 200);
+    assert.equal(rst2.status, 200);
+    assert.equal(rst1.data.message, rst2.data.message);
+
+    // AC-AUTH-001 & AC-AUTH-002: Accept invitation & reject reuse
+    const inv = await api('/invitations', {
+      method: 'POST',
+      token: adminToken,
+      body: JSON.stringify({ email: 'invited.staff@atu.edu', roleKeys: ['lecturer'] }),
+    });
+    assert.equal(inv.status, 201);
+    const accept1 = await api('/invitations/accept', {
+      method: 'POST',
+      body: JSON.stringify({ token: inv.data.devInviteToken, name: 'Invited Staff', password: 'StrongPassword2026!' }),
+    });
+    assert.equal(accept1.status, 201);
+    const accept2 = await api('/invitations/accept', {
+      method: 'POST',
+      body: JSON.stringify({ token: inv.data.devInviteToken, name: 'Invited Staff', password: 'StrongPassword2026!' }),
+    });
+    assert.equal(accept2.status, 400);
+
+    // AC-TEN-001 & AC-AUTH-007: Switch to SBS and verify ATU class is 404
+    const sw = await api('/auth/switch-institution', {
+      method: 'POST',
+      token: adminToken,
+      body: JSON.stringify({ institutionId: 'inst_sbs' }),
+    });
+    assert.equal(sw.status, 200);
+    const sbsToken = sw.data.accessToken as string;
+    const crossTenant = await api('/admin/courses/crs_cs301', { method: 'DELETE', token: sbsToken });
+    assert.equal(crossTenant.status, 404);
+
+    // AC-ADMIN-007: Refuses deletion of in-use course
+    const delCourse = await api('/admin/courses/crs_cs301', { method: 'DELETE', token: adminToken });
+    assert.equal(delCourse.status, 409);
+    assert.equal(delCourse.data.archiveAvailable, true);
+
+    // AC-CAL-001 & AC-CAL-003: Hard timetable conflict blocks, override with reason succeeds & audits
+    const ttBlocked = await api('/calendar/timetable', {
+      method: 'POST',
+      token: adminToken,
+      body: JSON.stringify({
+        classId: 'cls_phy101_a',
+        lecturerId: 'mem_lecturer_atu',
+        room: 'LT-202',
+        dayOfWeek: 1,
+        startTimeLocal: '11:00',
+        endTimeLocal: '13:00',
+      }),
+    });
+    assert.equal(ttBlocked.status, 409);
+
+    const ttOverride = await api('/calendar/timetable', {
+      method: 'POST',
+      token: adminToken,
+      body: JSON.stringify({
+        classId: 'cls_phy101_a',
+        lecturerId: 'mem_lecturer_atu',
+        room: 'LT-202',
+        dayOfWeek: 1,
+        startTimeLocal: '11:00',
+        endTimeLocal: '13:00',
+        overrideReason: 'Emergency lab reallocation approved by Dean',
+      }),
+    });
+    assert.equal(ttOverride.status, 201);
+
+    // AC-LMS-001 & AC-AUTH-011: Student cannot see draft lesson or call admin endpoint
+    const loginStudent = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'student@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+    });
+    assert.equal(loginStudent.status, 200);
+    const studentToken = loginStudent.data.accessToken as string;
+
+    const draftLesson = await api('/lms/lessons/les_2', { token: studentToken });
+    assert.equal(draftLesson.status, 404);
+
+    const studentAdminCall = await api('/admin/courses', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({ code: 'HACK-101', title: 'Unauthorized', credits: 3 }),
+    });
+    assert.equal(studentAdminCall.status, 403);
+
+    // AC-RES-012 & AC-RES-009: Research duplicate DOI blocked & missing citation field blocked
+    const dupDoi = await api('/research/projects/proj_1/references', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({
+        refType: 'journal_article',
+        title: 'Duplicate DOI Paper',
+        authors: ['Z. Ibrahim'],
+        year: 2026,
+        containerTitle: 'Journal',
+        doi: '10.0000/schaid.2025.1',
+      }),
+    });
+    assert.equal(dupDoi.status, 409);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

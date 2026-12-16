@@ -1,0 +1,426 @@
+import { Router, type Request } from 'express';
+import { z } from 'zod';
+import { randomUUID } from 'node:crypto';
+import { ApiError, notFound } from '../errors.js';
+import {
+  getRequestId,
+  pushNotification,
+  requireAnyPerm,
+  requireAuthMiddleware,
+  requireTenant,
+} from '../context.js';
+import { formatBibliography, formatCitation } from '../domain/rules.js';
+import type { SchaidStore } from '../store.js';
+
+export function createResearchRouter(store: SchaidStore): Router {
+  const router = Router();
+  const requireAuth = requireAuthMiddleware(store);
+
+  function isActiveSupervisor(project: SchaidStore['researchProjects'][number], membershipId: string, now = Date.now()): boolean {
+    return project.supervisors.some((s) => {
+      if (s.membershipId !== membershipId) return false;
+      const starts = Date.parse(s.startsAt);
+      const ends = s.endsAt ? Date.parse(s.endsAt) : Infinity;
+      return now >= starts && now <= ends;
+    });
+  }
+
+  function assertProjectAccess(request: Request, projectId: string, requireWrite = false) {
+    const { institutionId, membershipId } = request.appAuth!;
+    const project = store.researchProjects.find((p) => p.id === projectId && p.institutionId === institutionId);
+    if (!project) throw notFound(getRequestId(request));
+
+    const member = project.members.find((m) => m.membershipId === membershipId);
+    const supervisor = isActiveSupervisor(project, membershipId!);
+    if (!member && !supervisor) {
+      throw notFound(getRequestId(request));
+    }
+    if (requireWrite && member?.role === 'VIEWER') {
+      throw new ApiError(403, 'FORBIDDEN', 'Viewers cannot modify project records.');
+    }
+    return { project, member, supervisor };
+  }
+
+  // List projects (AC-RES-001: admins see metadata only; non-members do not see others' projects)
+  router.get('/research/projects', requireAuth, requireTenant, requireAnyPerm(['research.create', 'research.supervise', 'research.metadata.read']), (request, response) => {
+    const { institutionId, membershipId, permissions } = request.appAuth!;
+    const isAdminOnly = permissions.includes('research.metadata.read') && !permissions.includes('research.create');
+
+    const visible = store.researchProjects.filter((p) => {
+      if (p.institutionId !== institutionId) return false;
+      if (isAdminOnly) return true;
+      return p.members.some((m) => m.membershipId === membershipId) || isActiveSupervisor(p, membershipId!);
+    });
+
+    const items = visible.map((p) => {
+      const isParticipant = p.members.some((m) => m.membershipId === membershipId) || isActiveSupervisor(p, membershipId!);
+      if (!isParticipant) {
+        return { id: p.id, title: p.title, status: p.status, memberCount: p.members.length };
+      }
+      return p;
+    });
+
+    response.json({ items });
+  });
+
+  router.get('/research/projects/:id', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project } = assertProjectAccess(request, String(request.params.id));
+      const now = Date.now();
+      const milestones = project.milestones.map((m) => ({
+        ...m,
+        overdue: m.status !== 'APPROVED' && Date.parse(m.dueDate) < now,
+      }));
+      const notes = project.notes.filter((n) => !n.isPrivate || n.authorId === request.appAuth!.userId);
+      response.json({ project: { ...project, milestones, notes } });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/research/projects', requireAuth, requireTenant, requireAnyPerm(['research.create']), (request, response, next) => {
+    try {
+      const input = z.object({
+        title: z.string().trim().min(2),
+        description: z.string().optional(),
+      }).parse(request.body);
+
+      const project = {
+        id: `proj_${randomUUID().slice(0, 8)}`,
+        institutionId: request.appAuth!.institutionId!,
+        title: input.title,
+        description: input.description,
+        status: 'ACTIVE' as const,
+        members: [{ membershipId: request.appAuth!.membershipId!, role: 'OWNER' as const }],
+        supervisors: [],
+        milestones: [],
+        tasks: [],
+        papers: [],
+        notes: [],
+        references: [],
+      };
+      store.researchProjects.push(project);
+      response.status(201).json({ project });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Milestones & Supervisor Review (RES-003, RES-005, AC-RES-004, AC-RES-005)
+  router.post('/research/projects/:id/milestones', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project } = assertProjectAccess(request, String(request.params.id), true);
+      const input = z.object({ title: z.string().trim().min(1), dueDate: z.string().min(10) }).parse(request.body);
+      const milestone = {
+        id: `ms_${randomUUID().slice(0, 8)}`,
+        title: input.title,
+        dueDate: input.dueDate,
+        status: 'IN_PROGRESS' as const,
+      };
+      project.milestones.push(milestone);
+      response.status(201).json({ milestone });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/research/projects/:id/milestones/:milestoneId/review', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project, supervisor } = assertProjectAccess(request, String(request.params.id));
+      if (!supervisor) {
+        throw new ApiError(403, 'FORBIDDEN', 'Only an actively assigned supervisor may approve or review milestones.');
+      }
+      const milestone = project.milestones.find((m) => m.id === request.params.milestoneId);
+      if (!milestone) throw notFound(getRequestId(request));
+      const input = z.object({
+        outcome: z.enum(['APPROVED', 'CHANGES_REQUESTED']),
+        comment: z.string().optional(),
+      }).parse(request.body);
+      milestone.status = input.outcome;
+      milestone.reviewComment = input.comment;
+      response.json({ milestone });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Notes with privacy & optimistic concurrency conflict detection (RES-013, AC-RES-014, AC-RES-017)
+  router.get('/research/projects/:id/notes', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project } = assertProjectAccess(request, String(request.params.id));
+      const notes = project.notes.filter((n) => !n.isPrivate || n.authorId === request.appAuth!.userId);
+      response.json({ items: notes });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/research/projects/:id/notes', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project } = assertProjectAccess(request, String(request.params.id), true);
+      const input = z.object({
+        title: z.string().trim().min(1),
+        content: z.string().min(1),
+        isPrivate: z.boolean().default(false),
+      }).parse(request.body);
+      const note = {
+        id: `rnote_${randomUUID().slice(0, 8)}`,
+        authorId: request.appAuth!.userId,
+        title: input.title,
+        content: input.content,
+        isPrivate: input.isPrivate,
+        version: 1,
+        updatedAt: new Date().toISOString(),
+      };
+      project.notes.push(note);
+      response.status(201).json({ note });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.patch('/research/projects/:id/notes/:noteId', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project } = assertProjectAccess(request, String(request.params.id), true);
+      const note = project.notes.find((n) => n.id === request.params.noteId);
+      if (!note || (note.isPrivate && note.authorId !== request.appAuth!.userId)) {
+        throw notFound(getRequestId(request));
+      }
+      const input = z.object({
+        content: z.string().min(1),
+        expectedVersion: z.number().int().min(1),
+      }).parse(request.body);
+
+      if (input.expectedVersion !== note.version) {
+        response.status(409).json({
+          error: {
+            code: 'VERSION_CONFLICT',
+            message: 'Note was modified by another user. Merge your changes.',
+            details: [],
+            requestId: getRequestId(request),
+          },
+          currentNote: note,
+          submittedContent: input.content,
+        });
+        return;
+      }
+
+      note.content = input.content;
+      note.version += 1;
+      note.updatedAt = new Date().toISOString();
+      response.json({ note });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Papers & Versioned Reviews (RES-008, RES-014, RES-015, AC-RES-007, AC-RES-015, AC-RES-016)
+  router.post('/research/projects/:id/papers', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project } = assertProjectAccess(request, String(request.params.id), true);
+      const input = z.object({
+        title: z.string().trim().min(1),
+        fileId: z.string().min(1),
+        keepDuplicate: z.boolean().default(false),
+      }).parse(request.body);
+
+      const file = store.files.find((f) => f.id === input.fileId && f.institutionId === project.institutionId);
+      if (!file || file.mimeType !== 'application/pdf') {
+        throw new ApiError(400, 'PDF_REQUIRED', 'Research library accepts scanned PDF files only.');
+      }
+
+      const duplicate = project.papers.find((p) => p.versions.some((v) => v.checksumSha === file.checksumSha));
+      if (duplicate && !input.keepDuplicate) {
+        response.status(409).json({
+          error: {
+            code: 'DUPLICATE_CHECKSUM',
+            message: `A paper with matching checksum already exists: "${duplicate.title}".`,
+            details: [],
+            requestId: getRequestId(request),
+          },
+          existingPaperId: duplicate.id,
+        });
+        return;
+      }
+
+      const paper = {
+        id: `pap_${randomUUID().slice(0, 8)}`,
+        title: input.title,
+        readingStatus: 'TO_READ',
+        versions: [
+          {
+            id: `pv_${randomUUID().slice(0, 8)}`,
+            versionNumber: 1,
+            fileId: file.id,
+            checksumSha: file.checksumSha,
+            reviews: [],
+          },
+        ],
+      };
+      project.papers.push(paper);
+      response.status(201).json({ paper });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/research/projects/:id/papers/:paperId/versions/:versionId/review', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project, supervisor } = assertProjectAccess(request, String(request.params.id));
+      const paper = project.papers.find((p) => p.id === request.params.paperId);
+      const version = paper?.versions.find((v) => v.id === request.params.versionId);
+      if (!paper || !version) throw notFound(getRequestId(request));
+
+      const input = z.object({
+        action: z.enum(['REQUEST', 'APPROVE', 'CHANGES_REQUESTED']),
+        feedback: z.string().optional(),
+      }).parse(request.body);
+
+      if (input.action === 'REQUEST') {
+        const review = {
+          id: `prv_${randomUUID().slice(0, 8)}`,
+          reviewerId: project.supervisors[0]?.membershipId ?? '',
+          status: 'REQUESTED' as const,
+          createdAt: new Date().toISOString(),
+        };
+        version.reviews.push(review);
+        response.status(201).json({ review });
+        return;
+      }
+
+      if (!supervisor) {
+        throw new ApiError(403, 'FORBIDDEN', 'Only an assigned supervisor may record review outcomes.');
+      }
+
+      const review = {
+        id: `prv_${randomUUID().slice(0, 8)}`,
+        reviewerId: request.appAuth!.membershipId!,
+        status: input.action === 'APPROVE' ? ('APPROVED' as const) : ('CHANGES_REQUESTED' as const),
+        feedback: input.feedback,
+        createdAt: new Date().toISOString(),
+      };
+      version.reviews.push(review);
+
+      for (const member of project.members) {
+        const mem = store.memberships.find((m) => m.id === member.membershipId);
+        if (mem) {
+          pushNotification(store, {
+            institutionId: project.institutionId,
+            userId: mem.userId,
+            category: 'research_review',
+            title: `Review outcome on "${paper.title}" v${version.versionNumber}`,
+            body: input.feedback ?? review.status,
+          });
+        }
+      }
+
+      response.status(201).json({ review });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // References & Verified Citations (RES-009..011, AC-RES-008..013)
+  router.post('/research/projects/:id/references', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project } = assertProjectAccess(request, String(request.params.id), true);
+      const input = z.object({
+        refType: z.enum(['journal_article', 'book', 'chapter', 'conference_paper', 'thesis', 'website', 'report']),
+        title: z.string().trim().min(1),
+        authors: z.array(z.string()).default([]),
+        year: z.number().int().nullable().optional(),
+        containerTitle: z.string().nullable().optional(),
+        publisher: z.string().nullable().optional(),
+        volume: z.string().nullable().optional(),
+        issue: z.string().nullable().optional(),
+        pages: z.string().nullable().optional(),
+        doi: z.string().trim().nullable().optional(),
+        url: z.string().nullable().optional(),
+        verificationState: z.enum(['UNCONFIRMED', 'CONFIRMED', 'IMPORTED']).default('UNCONFIRMED'),
+      }).parse(request.body);
+
+      if (input.doi) {
+        const existing = project.references.find((r) => r.doi?.toLowerCase() === input.doi!.toLowerCase());
+        if (existing) {
+          throw new ApiError(409, 'DUPLICATE_DOI', `Reference with DOI ${input.doi} already exists in this project.`);
+        }
+      }
+
+      const ref = { id: `ref_${randomUUID().slice(0, 8)}`, ...input };
+      project.references.push(ref);
+      response.status(201).json({ reference: ref });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.patch('/research/projects/:id/references/:refId', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project } = assertProjectAccess(request, String(request.params.id), true);
+      const ref = project.references.find((r) => r.id === request.params.refId);
+      if (!ref) throw notFound(getRequestId(request));
+
+      const input = z.object({
+        title: z.string().trim().min(1).optional(),
+        authors: z.array(z.string()).optional(),
+        year: z.number().int().nullable().optional(),
+        containerTitle: z.string().nullable().optional(),
+        publisher: z.string().nullable().optional(),
+        doi: z.string().nullable().optional(),
+      }).parse(request.body);
+
+      Object.assign(ref, input);
+      // Editing a Confirmed or Imported reference resets it to Unconfirmed (AC-RES-011)
+      ref.verificationState = 'UNCONFIRMED';
+      response.json({ reference: ref });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/research/projects/:id/bibliography', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project } = assertProjectAccess(request, String(request.params.id));
+      const input = z.object({
+        style: z.enum(['APA', 'MLA', 'Chicago', 'Harvard', 'IEEE']),
+        referenceIds: z.array(z.string()).optional(),
+      }).parse(request.body);
+
+      const refs = input.referenceIds
+        ? project.references.filter((r) => input.referenceIds!.includes(r.id))
+        : project.references;
+
+      if (refs.length === 1 && input.referenceIds?.length === 1) {
+        const single = formatCitation(refs[0], input.style, 1);
+        if (!single.ok) {
+          throw new ApiError(
+            422,
+            'MISSING_CITATION_FIELDS',
+            `Cannot generate citation for "${refs[0].title}": missing ${single.missingFields.join(', ')}.`,
+            single.missingFields.map((field) => ({ field, code: 'REQUIRED_FIELD_MISSING', message: `Missing ${field}` })),
+          );
+        }
+        response.json({ style: input.style, entries: [{ id: refs[0].id, text: single.text, unverified: single.unverified }] });
+        return;
+      }
+
+      const bib = formatBibliography(refs, input.style);
+      if (!bib.ok) {
+        throw new ApiError(
+          422,
+          'MISSING_CITATION_FIELDS',
+          `Generation blocked: ${bib.errors.map((e) => `"${e.title}" is missing ${e.missingFields.join(', ')}`).join('; ')}.`,
+          bib.errors.flatMap((e) =>
+            e.missingFields.map((field) => ({ field, code: 'REQUIRED_FIELD_MISSING', message: `${e.title}: missing ${field}` })),
+          ),
+        );
+      }
+
+      response.json({ style: input.style, entries: bib.entries });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  return router;
+}

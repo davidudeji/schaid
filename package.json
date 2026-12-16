@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "dev:api": "tsx watch server/src/index.ts",
     "build:api": "tsc -p tsconfig.server.json",
+    "test:api": "tsx --test server/tests/schaid.test.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx server/prisma/seed.ts"

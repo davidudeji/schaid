@@ -1,9 +1,10 @@
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, BookOpen, CalendarDays, ScanLine, BarChart2,
   Monitor, Bell, LogOut, Settings, ShieldCheck, ScrollText, Landmark, GraduationCap, ClipboardCheck, FlaskConical, Rocket
 } from 'lucide-react';
 import type { MouseEventHandler } from 'react';
+import { useAuth } from '../../lib/auth';
 
 interface NavItem {
   to: string;
@@ -66,6 +67,16 @@ const navSections: NavSection[] = [
 ];
 
 export default function Sidebar({ onNavigate }: { onNavigate?: MouseEventHandler<HTMLAnchorElement> }) {
+  const { user, roleKeys, logout } = useAuth();
+  const navigate = useNavigate();
+  const displayName = user?.name ?? 'Dr. Amara Osei';
+  const initials = displayName
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join('');
+
   return (
     <aside className="sidebar">
       <div className="sidebar-logo">
@@ -103,16 +114,25 @@ export default function Sidebar({ onNavigate }: { onNavigate?: MouseEventHandler
 
       <div className="sidebar-user">
         <div className="avatar avatar-sm sidebar-user-avatar">
-          AO
+          {initials}
         </div>
         <div className="sidebar-user-info">
-          <strong>Dr. Amara Osei</strong>
-          <span>Administrator</span>
+          <strong>{displayName}</strong>
+          <span>{roleKeys[0]?.replace('_', ' ') ?? 'Member'}</span>
         </div>
         <Link className="topbar-icon-btn" to="/app/profile" title="Settings" aria-label="Settings">
           <Settings size={14} />
         </Link>
-        <button className="topbar-icon-btn" title="Log out" aria-label="Log out">
+        <button
+          className="topbar-icon-btn"
+          title="Log out"
+          aria-label="Log out"
+          type="button"
+          onClick={async () => {
+            await logout();
+            navigate('/login');
+          }}
+        >
           <LogOut size={14} />
         </button>
       </div>
