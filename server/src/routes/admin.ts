@@ -163,6 +163,8 @@ export function createAdminRouter(store: SchaidStore): Router {
         title: z.string().trim().min(2).max(160),
         credits: z.number().int().min(1).max(30),
         departmentId: z.string().optional(),
+        description: z.string().trim().max(1000).optional(),
+        gradeLevel: z.string().trim().max(40).optional(),
       }).parse(request.body);
       const institutionId = request.appAuth!.institutionId!;
       if (store.courses.some((c) => c.institutionId === institutionId && c.code.toLowerCase() === input.code.toLowerCase())) {

@@ -1,6 +1,7 @@
+import { useMemo, useState } from 'react';
 import { AlertTriangle, BarChart2, Download, Printer, Star } from 'lucide-react';
-import { grades, courses } from '../../types/mockData';
-import { useState } from 'react';
+import { grades as seedGrades, courses } from '../../types/mockData';
+import type { CourseGrade } from '../../types';
 
 const gradeColor = (grade: string) => {
   if (['A+', 'A', 'A-'].includes(grade)) return 'var(--emerald-400)';
@@ -9,28 +10,88 @@ const gradeColor = (grade: string) => {
   return 'var(--rose-400)';
 };
 
+function computeLetterAndGpa(percent: number): { grade: string; gpa: number } {
+  if (percent >= 90) return { grade: 'A+', gpa: 4.0 };
+  if (percent >= 80) return { grade: 'A', gpa: 4.0 };
+  if (percent >= 75) return { grade: 'A-', gpa: 3.7 };
+  if (percent >= 70) return { grade: 'B+', gpa: 3.5 };
+  if (percent >= 65) return { grade: 'B', gpa: 3.0 };
+  if (percent >= 60) return { grade: 'C+', gpa: 2.5 };
+  if (percent >= 55) return { grade: 'C', gpa: 2.0 };
+  if (percent >= 50) return { grade: 'D', gpa: 1.5 };
+  return { grade: 'F', gpa: 0.0 };
+}
+
 export default function Grades() {
   const [selectedCourse, setSelectedCourse] = useState(courses[0].id);
   const [weights, setWeights] = useState([30, 30, 40]);
-  const course = courses.find(c => c.id === selectedCourse)!;
+  const [rows, setRows] = useState<CourseGrade[]>(seedGrades);
+  const course = courses.find((c) => c.id === selectedCourse) ?? courses[0];
 
-  const avgTotal = grades.reduce((s, g) => s + g.total, 0) / grades.length;
-  const avgGPA   = grades.reduce((s, g) => s + g.gpa, 0) / grades.length;
-  const passRate = Math.round((grades.filter(g => g.total >= 50).length / grades.length) * 100);
+  const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
+
+  const computedRows = useMemo(() => {
+    const [wCa, wMid, wExam] = weights;
+    const norm = weightTotal > 0 ? 100 / weightTotal : 0;
+
+    return rows.map((row) => {
+      const caPct = ((row.ca1 + row.ca2) / 40) * 100;
+      const midPct = (row.midterm / 30) * 100;
+      const examPct = (row.exam / 80) * 100;
+      const weighted = Math.round(((caPct * (wCa / 100)) + (midPct * (wMid / 100)) + (examPct * (wExam / 100))) * norm * 10) / 10;
+      const { grade, gpa } = computeLetterAndGpa(weighted);
+      return { ...row, total: weighted, grade, gpa };
+    });
+  }, [rows, weights, weightTotal]);
+
+  const avgTotal = computedRows.reduce((s, g) => s + g.total, 0) / computedRows.length;
+  const avgGPA = computedRows.reduce((s, g) => s + g.gpa, 0) / computedRows.length;
+  const passRate = Math.round((computedRows.filter((g) => g.total >= 50).length / computedRows.length) * 100);
+
+  function updateMark(studentId: string, field: 'ca1' | 'ca2' | 'midterm' | 'exam', raw: string, max: number) {
+    const val = Math.max(0, Math.min(max, Number(raw) || 0));
+    setRows((current) =>
+      current.map((r) => (r.studentId === studentId ? { ...r, [field]: val } : r)),
+    );
+  }
+
+  function exportCsv() {
+    const header = ['Student', 'Matric No', 'CA 1 (/20)', 'CA 2 (/20)', 'Midterm (/30)', 'Exam (/80)', 'Cumulative %', 'Grade', 'GPA'];
+    const lines = [
+      header.join(','),
+      ...computedRows.map((r) =>
+        [r.studentName, r.matricNo, r.ca1, r.ca2, r.midterm, r.exam, r.total, r.grade, r.gpa.toFixed(1)].join(','),
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${course.code}-gradebook.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   return (
     <main className="foundation-page">
       <header className="foundation-header">
-        <div><p>Teaching · {course.code}</p><h1>Gradebook & GPA</h1></div>
+        <div>
+          <p>Teaching · {course.code}</p>
+          <h1>Gradebook & GPA</h1>
+        </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button className="foundation-secondary" type="button" id="btn-print-grades"><Printer size={15} />Print cards</button>
-          <button className="foundation-primary" type="button" id="btn-export-grades"><Download size={15} />Export</button>
+          <button className="foundation-secondary" type="button" id="btn-print-grades" onClick={() => window.print()}>
+            <Printer size={15} />Print cards
+          </button>
+          <button className="foundation-primary" type="button" id="btn-export-grades" onClick={exportCsv}>
+            <Download size={15} />Export CSV
+          </button>
         </div>
       </header>
 
-      {weights.reduce((sum, weight) => sum + weight, 0) !== 100 && (
+      {weightTotal !== 100 && (
         <div className="auth-notice" role="alert" style={{ borderColor: 'rgba(245,158,11,.25)', background: 'var(--amber-glow)', color: 'var(--amber-400)' }}>
-          <AlertTriangle size={15} />Assessment weights must total 100 before grades can be finalised.
+          <AlertTriangle size={15} />Assessment weights must total 100% before grades can be finalised (currently {weightTotal}%).
         </div>
       )}
 
@@ -38,7 +99,7 @@ export default function Grades() {
       <div className="card">
         <div className="card-body" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
           <span style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>Course:</span>
-          {courses.filter(c => c.status === 'active').map(c => (
+          {courses.filter((c) => c.status === 'active').map((c) => (
             <button
               key={c.id}
               className={`btn btn-sm ${selectedCourse === c.id ? 'btn-primary' : 'btn-secondary'}`}
@@ -53,13 +114,16 @@ export default function Grades() {
 
       <div className="foundation-panel" style={{ marginBottom: 16, padding: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
-          <div><p className="overview-eyebrow">Assessment policy</p><h2 style={{ color: 'var(--text-primary)', fontSize: 15 }}>Component weights</h2></div>
-          <strong style={{ color: weights.reduce((sum, weight) => sum + weight, 0) === 100 ? 'var(--emerald-400)' : 'var(--amber-400)', fontSize: 13 }}>
-            {weights.reduce((sum, weight) => sum + weight, 0)} / 100
+          <div>
+            <p className="overview-eyebrow">Assessment policy</p>
+            <h2 style={{ color: 'var(--text-primary)', fontSize: 15 }}>Custom Component Weights (%)</h2>
+          </div>
+          <strong style={{ color: weightTotal === 100 ? 'var(--emerald-400)' : 'var(--amber-400)', fontSize: 13 }}>
+            {weightTotal} / 100%
           </strong>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
-          {['Continuous assessment', 'Midterm', 'Final exam'].map((label, index) => (
+          {['Homework / CA (CA1+CA2)', 'Midterm', 'Final exam'].map((label, index) => (
             <label key={label} style={{ display: 'grid', gap: 7, color: 'var(--text-secondary)', fontSize: 12 }}>
               <span>{label}</span>
               <input
@@ -67,9 +131,13 @@ export default function Grades() {
                 min="0"
                 max="100"
                 value={weights[index]}
-                onChange={(event) => setWeights((current) => current.map((weight, weightIndex) =>
-                  weightIndex === index ? Number(event.target.value) : weight,
-                ))}
+                onChange={(event) =>
+                  setWeights((current) =>
+                    current.map((weight, weightIndex) =>
+                      weightIndex === index ? Number(event.target.value) : weight,
+                    ),
+                  )
+                }
                 style={{ height: 40, border: '1px solid var(--border-medium)', borderRadius: 8, background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 10px' }}
               />
             </label>
@@ -82,34 +150,34 @@ export default function Grades() {
         <div className="stat-card">
           <div className="stat-card-top">
             <div><div className="stat-label">Course</div><div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>{course.code}</div></div>
-            <div className="stat-icon" style={{ background:'var(--indigo-glow)' }}><BarChart2 size={20} style={{ color:'var(--indigo-400)' }} /></div>
+            <div className="stat-icon" style={{ background: 'var(--indigo-glow)' }}><BarChart2 size={20} style={{ color: 'var(--indigo-400)' }} /></div>
           </div>
         </div>
         <div className="stat-card">
           <div className="stat-card-top">
             <div><div className="stat-label">Class Average</div><div className="stat-value">{avgTotal.toFixed(1)}%</div></div>
-            <div className="stat-icon" style={{ background:'var(--sky-glow)' }}><Star size={20} style={{ color:'var(--sky-400)' }} /></div>
+            <div className="stat-icon" style={{ background: 'var(--sky-glow)' }}><Star size={20} style={{ color: 'var(--sky-400)' }} /></div>
           </div>
         </div>
         <div className="stat-card">
           <div className="stat-card-top">
             <div><div className="stat-label">Avg GPA</div><div className="stat-value">{avgGPA.toFixed(2)}</div></div>
-            <div className="stat-icon" style={{ background:'var(--emerald-glow)' }}><Star size={20} style={{ color:'var(--emerald-400)' }} /></div>
+            <div className="stat-icon" style={{ background: 'var(--emerald-glow)' }}><Star size={20} style={{ color: 'var(--emerald-400)' }} /></div>
           </div>
         </div>
         <div className="stat-card">
           <div className="stat-card-top">
             <div><div className="stat-label">Pass Rate</div><div className="stat-value">{passRate}%</div></div>
-            <div className="stat-icon" style={{ background:'var(--amber-glow)' }}><BarChart2 size={20} style={{ color:'var(--amber-400)' }} /></div>
+            <div className="stat-icon" style={{ background: 'var(--amber-glow)' }}><BarChart2 size={20} style={{ color: 'var(--amber-400)' }} /></div>
           </div>
         </div>
       </div>
 
-      {/* Grade matrix */}
+      {/* Interactive Grade Matrix Spreadsheet */}
       <div className="card">
         <div className="card-header">
           <span className="card-title"><BarChart2 size={15} />Grade Matrix — {course.code}: {course.title}</span>
-          <span className="badge badge-muted">{grades.length} students</span>
+          <span className="badge badge-muted">{computedRows.length} students · Click cells to edit marks</span>
         </div>
         <div className="table-wrap">
           <table>
@@ -121,25 +189,65 @@ export default function Grades() {
                 <th style={{ textAlign: 'center' }}>CA 2 <span style={{ fontWeight: 400 }}>/20</span></th>
                 <th style={{ textAlign: 'center' }}>Midterm <span style={{ fontWeight: 400 }}>/30</span></th>
                 <th style={{ textAlign: 'center' }}>Exam <span style={{ fontWeight: 400 }}>/80</span></th>
-                <th style={{ textAlign: 'center' }}>Total <span style={{ fontWeight: 400 }}>/100</span></th>
+                <th style={{ textAlign: 'center' }}>Cumulative <span style={{ fontWeight: 400 }}>%</span></th>
                 <th style={{ textAlign: 'center' }}>Grade</th>
                 <th style={{ textAlign: 'center' }}>GPA</th>
               </tr>
             </thead>
             <tbody>
-              {grades.map(g => (
+              {computedRows.map((g) => (
                 <tr key={g.studentId}>
                   <td><strong>{g.studentName}</strong></td>
                   <td className="text-sm">{g.matricNo}</td>
-                  <td style={{ textAlign: 'center' }}>{g.ca1}</td>
-                  <td style={{ textAlign: 'center' }}>{g.ca2}</td>
-                  <td style={{ textAlign: 'center' }}>{g.midterm}</td>
-                  <td style={{ textAlign: 'center' }}>{g.exam}</td>
+                  <td style={{ textAlign: 'center' }}>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      aria-label={`${g.studentName} CA 1`}
+                      value={g.ca1}
+                      onChange={(e) => updateMark(g.studentId, 'ca1', e.target.value, 20)}
+                      style={{ width: 54, textAlign: 'center', height: 30, borderRadius: 6, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)' }}
+                    />
+                  </td>
+                  <td style={{ textAlign: 'center' }}>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      aria-label={`${g.studentName} CA 2`}
+                      value={g.ca2}
+                      onChange={(e) => updateMark(g.studentId, 'ca2', e.target.value, 20)}
+                      style={{ width: 54, textAlign: 'center', height: 30, borderRadius: 6, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)' }}
+                    />
+                  </td>
+                  <td style={{ textAlign: 'center' }}>
+                    <input
+                      type="number"
+                      min={0}
+                      max={30}
+                      aria-label={`${g.studentName} Midterm`}
+                      value={g.midterm}
+                      onChange={(e) => updateMark(g.studentId, 'midterm', e.target.value, 30)}
+                      style={{ width: 54, textAlign: 'center', height: 30, borderRadius: 6, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)' }}
+                    />
+                  </td>
+                  <td style={{ textAlign: 'center' }}>
+                    <input
+                      type="number"
+                      min={0}
+                      max={80}
+                      aria-label={`${g.studentName} Exam`}
+                      value={g.exam}
+                      onChange={(e) => updateMark(g.studentId, 'exam', e.target.value, 80)}
+                      style={{ width: 58, textAlign: 'center', height: 30, borderRadius: 6, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)' }}
+                    />
+                  </td>
                   <td style={{ textAlign: 'center' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-                      <strong style={{ color: gradeColor(g.grade) }}>{g.total}</strong>
+                      <strong style={{ color: gradeColor(g.grade) }}>{g.total.toFixed(1)}%</strong>
                       <div className="progress-bar" style={{ width: 60 }}>
-                        <div className="progress-fill" style={{ width: `${g.total}%`, background: gradeColor(g.grade) }} />
+                        <div className="progress-fill" style={{ width: `${Math.min(100, g.total)}%`, background: gradeColor(g.grade) }} />
                       </div>
                     </div>
                   </td>

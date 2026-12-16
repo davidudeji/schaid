@@ -223,7 +223,17 @@ export interface SchaidStore {
   faculties: Array<{ id: string; institutionId: string; name: string; code: string; archivedAt?: string }>;
   departments: Array<{ id: string; institutionId: string; facultyId: string; name: string; code: string; archivedAt?: string }>;
   programs: Array<{ id: string; institutionId: string; departmentId: string; name: string; code: string; archivedAt?: string }>;
-  courses: Array<{ id: string; institutionId: string; departmentId?: string; code: string; title: string; credits: number; archivedAt?: string }>;
+  courses: Array<{
+    id: string;
+    institutionId: string;
+    departmentId?: string;
+    code: string;
+    title: string;
+    credits: number;
+    description?: string;
+    gradeLevel?: string;
+    archivedAt?: string;
+  }>;
   classes: Array<{
     id: string;
     institutionId: string;
@@ -264,9 +274,47 @@ export interface SchaidStore {
   availabilitySlots: Array<{ id: string; institutionId: string; membershipId: string; dayOfWeek: number; startTime: string; endTime: string }>;
   appointments: Array<{ id: string; institutionId: string; supervisorId: string; requesterId: string; startAt: string; endAt: string; status: 'PENDING' | 'CONFIRMED' | 'DECLINED'; topic: string }>;
 
-  modules: Array<{ id: string; institutionId: string; classId: string; title: string; sortOrder: number; status: 'DRAFT' | 'PUBLISHED' }>;
+  modules: Array<{
+    id: string;
+    institutionId: string;
+    classId: string;
+    title: string;
+    weekNumber?: number;
+    topics?: string[];
+    sortOrder: number;
+    status: 'DRAFT' | 'PUBLISHED';
+  }>;
   lessons: Array<{ id: string; institutionId: string; moduleId: string; title: string; body: string; externalUrl?: string; status: 'DRAFT' | 'PUBLISHED'; sortOrder: number }>;
   lessonProgress: Array<{ lessonId: string; membershipId: string; completedAt: string }>;
+  materials: Array<{
+    id: string;
+    institutionId: string;
+    classId: string;
+    moduleId: string;
+    title: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    extractedText: string;
+    wordCount: number;
+    uploadedById: string;
+    createdAt: string;
+  }>;
+  materialProgress: Array<{ materialId: string; membershipId: string; completedAt: string }>;
+  discussions: Array<{
+    id: string;
+    institutionId: string;
+    classId: string;
+    moduleId?: string;
+    materialId?: string;
+    authorUserId: string;
+    authorName: string;
+    authorRole: string;
+    title: string;
+    body: string;
+    parentId?: string;
+    createdAt: string;
+  }>;
   assignments: Array<{
     id: string;
     institutionId: string;
@@ -285,6 +333,9 @@ export interface SchaidStore {
     membershipId: string;
     version: number;
     textContent?: string;
+    fileName?: string;
+    mimeType?: string;
+    sizeBytes?: number;
     isLate: boolean;
     submittedAt: string;
   }>;
@@ -568,8 +619,26 @@ export function createSeededStore(): SchaidStore {
       { id: 'prog_bsc_cs', institutionId: 'inst_atu', departmentId: 'dept_cs', name: 'BSc Computer Science', code: 'BSC-CS' },
     ],
     courses: [
-      { id: 'crs_cs301', institutionId: 'inst_atu', departmentId: 'dept_cs', code: 'CS-301', title: 'Distributed Institutional Systems', credits: 3 },
-      { id: 'crs_phy101', institutionId: 'inst_atu', departmentId: 'dept_phys', code: 'PHY-101', title: 'Mechanics & Thermodynamics', credits: 3 },
+      {
+        id: 'crs_cs301',
+        institutionId: 'inst_atu',
+        departmentId: 'dept_cs',
+        code: 'CS-301',
+        title: 'Distributed Institutional Systems',
+        credits: 3,
+        gradeLevel: 'Level 300',
+        description: 'Design and implementation of multi-tenant academic architectures, data isolation patterns, and resilient distributed services.',
+      },
+      {
+        id: 'crs_phy101',
+        institutionId: 'inst_atu',
+        departmentId: 'dept_phys',
+        code: 'PHY-101',
+        title: 'Mechanics & Thermodynamics',
+        credits: 3,
+        gradeLevel: 'Level 100',
+        description: 'Foundational Newtonian mechanics, conservation laws, heat transfer, and thermodynamic cycles.',
+      },
     ],
     classes: [
       { id: 'cls_cs301_a', institutionId: 'inst_atu', courseId: 'crs_cs301', semesterId: 'sem_1', section: 'A', capacity: 40, status: 'RUNNING' },
@@ -613,13 +682,55 @@ export function createSeededStore(): SchaidStore {
     appointments: [],
 
     modules: [
-      { id: 'mod_1', institutionId: 'inst_atu', classId: 'cls_cs301_a', title: 'Module 1: Tenancy & Isolation', sortOrder: 1, status: 'PUBLISHED' },
+      {
+        id: 'mod_1',
+        institutionId: 'inst_atu',
+        classId: 'cls_cs301_a',
+        title: 'Module 1: Tenancy & Isolation',
+        weekNumber: 1,
+        topics: ['Composite Keys', 'Row-Level Security', 'Audit Boundaries'],
+        sortOrder: 1,
+        status: 'PUBLISHED',
+      },
     ],
     lessons: [
       { id: 'les_1', institutionId: 'inst_atu', moduleId: 'mod_1', title: 'Composite Keys & Data Boundaries', body: 'Every tenant row carries institution_id and composite parent references.', status: 'PUBLISHED', sortOrder: 1 },
       { id: 'les_2', institutionId: 'inst_atu', moduleId: 'mod_1', title: 'Draft: Advanced Replication', body: 'Not yet ready for students.', status: 'DRAFT', sortOrder: 2 },
     ],
     lessonProgress: [],
+    materials: [
+      {
+        id: 'mat_1',
+        institutionId: 'inst_atu',
+        classId: 'cls_cs301_a',
+        moduleId: 'mod_1',
+        title: 'Tenancy & Data Isolation Lecture Notes',
+        fileName: 'tenancy-isolation-notes.txt',
+        mimeType: 'text/plain',
+        sizeBytes: 540,
+        extractedText:
+          'Multi-tenant school ERP systems isolate institutional records at every layer of the stack.\n\nFirst, every domain entity carries an institution identifier that is verified on the server from the active session rather than trusted from client input.\n\nSecond, cross-tenant resource lookups return a 404 Not Found response so unauthorized users cannot infer whether an identifier exists in another school.',
+        wordCount: 58,
+        uploadedById: 'usr_lecturer',
+        createdAt: '2026-09-06T09:00:00.000Z',
+      },
+    ],
+    materialProgress: [],
+    discussions: [
+      {
+        id: 'disc_1',
+        institutionId: 'inst_atu',
+        classId: 'cls_cs301_a',
+        moduleId: 'mod_1',
+        materialId: 'mat_1',
+        authorUserId: 'usr_student',
+        authorName: 'Zara Ibrahim',
+        authorRole: 'student',
+        title: 'Why return 404 instead of 403 for cross-tenant lookups?',
+        body: 'In the lecture notes, it mentions returning 404 Not Found. Is that to prevent ID enumeration across institutions?',
+        createdAt: '2026-09-07T14:20:00.000Z',
+      },
+    ],
     assignments: [
       {
         id: 'asg_1',

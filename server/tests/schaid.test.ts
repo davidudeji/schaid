@@ -16,6 +16,7 @@ import {
   validatePasswordStrength,
   verifyDownloadUrl,
 } from '../src/domain/security.js';
+import { extractTextFromDocument } from '../src/domain/textExtractor.js';
 
 async function startTestServer() {
   const { app, store } = createApp();
@@ -266,7 +267,75 @@ test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
       }),
     });
     assert.equal(dupDoi.status, 409);
+
+    // Course Module: Material Upload + Text Extraction + Study Progress + Discussions
+    const lecturerLogin = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'lecturer@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+    });
+    assert.equal(lecturerLogin.status, 200);
+    const lecturerToken = lecturerLogin.data.accessToken as string;
+
+    const uploadMat = await api('/lms/modules/mod_1/materials', {
+      method: 'POST',
+      token: lecturerToken,
+      body: JSON.stringify({
+        title: 'Accessibility & Read Aloud Overview',
+        fileName: 'accessibility-overview.txt',
+        mimeType: 'text/plain',
+        contentBase64: Buffer.from('Web Speech API enables browser-native text to speech.\n\nStudents can adjust speed and pitch.', 'utf8').toString('base64'),
+      }),
+    });
+    assert.equal(uploadMat.status, 201);
+    const uploadedId = (uploadMat.data.material as { id: string }).id;
+
+    const readMat = await api(`/lms/materials/${uploadedId}`, { token: studentToken });
+    assert.equal(readMat.status, 200);
+    assert.match((readMat.data.material as { extractedText: string }).extractedText, /Web Speech API/);
+
+    const markStudied = await api(`/lms/materials/${uploadedId}/progress`, {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({ completed: true }),
+    });
+    assert.equal(markStudied.status, 200);
+    assert.equal(markStudied.data.completed, true);
+
+    const postDisc = await api('/lms/classes/cls_cs301_a/discussions', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({
+        title: 'Question on SpeechSynthesis voices',
+        body: 'Which voice works best on Chrome?',
+        moduleId: 'mod_1',
+      }),
+    });
+    assert.equal(postDisc.status, 201);
+
+    const listDisc = await api('/lms/classes/cls_cs301_a/discussions', { token: studentToken });
+    assert.equal(listDisc.status, 200);
+    assert.ok((listDisc.data.items as unknown[]).length >= 2);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('Text extraction layer: extracts TXT and literal PDF text cleanly', async () => {
+  const txt = await extractTextFromDocument({
+    buffer: Buffer.from('Hello Schaid\r\n\r\nLine two.', 'utf8'),
+    fileName: 'notes.txt',
+    mimeType: 'text/plain',
+  });
+  assert.equal(txt.format, 'txt');
+  assert.equal(txt.wordCount, 4);
+  assert.equal(txt.text, 'Hello Schaid\n\nLine two.');
+
+  const fakePdf = Buffer.from('%PDF-1.4\nBT (Course Syllabus Overview) Tj ET\n', 'latin1');
+  const pdf = await extractTextFromDocument({
+    buffer: fakePdf,
+    fileName: 'syllabus.pdf',
+    mimeType: 'application/pdf',
+  });
+  assert.equal(pdf.format, 'pdf');
+  assert.match(pdf.text, /Course Syllabus Overview/);
 });

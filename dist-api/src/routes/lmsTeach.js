@@ -5,6 +5,7 @@ import { ApiError, notFound } from '../errors.js';
 import { getRequestId, pushNotification, recordAudit, requireAnyPerm, requireAuthMiddleware, requirePerm, requireTenant, } from '../context.js';
 import { computeClassStatistics, computeFinalGrade, validateComponentWeights, validateScoreRange, } from '../domain/rules.js';
 import { neutralizeCsvCell } from '../domain/security.js';
+import { extractTextFromDocument } from '../domain/textExtractor.js';
 export function createLmsTeachRouter(store) {
     const router = Router();
     const requireAuth = requireAuthMiddleware(store);
@@ -75,6 +76,8 @@ export function createLmsTeachRouter(store) {
             const cls = assertClassAccess(request, String(request.params.classId), 'teach');
             const input = z.object({
                 title: z.string().trim().min(1),
+                weekNumber: z.number().int().min(1).max(52).optional(),
+                topics: z.array(z.string().trim().min(1)).optional(),
                 status: z.enum(['DRAFT', 'PUBLISHED']).default('DRAFT'),
             }).parse(request.body);
             const mod = {
@@ -82,11 +85,260 @@ export function createLmsTeachRouter(store) {
                 institutionId: cls.institutionId,
                 classId: cls.id,
                 title: input.title,
+                weekNumber: input.weekNumber,
+                topics: input.topics ?? [],
                 sortOrder: store.modules.filter((m) => m.classId === cls.id).length + 1,
                 status: input.status,
             };
             store.modules.push(mod);
             response.status(201).json({ module: mod });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.patch('/lms/modules/:moduleId', requireAuth, requireTenant, requirePerm('lms.manage'), (request, response, next) => {
+        try {
+            const mod = store.modules.find((m) => m.id === request.params.moduleId && m.institutionId === request.appAuth.institutionId);
+            if (!mod)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, mod.classId, 'teach');
+            const input = z.object({
+                title: z.string().trim().min(1).optional(),
+                weekNumber: z.number().int().min(1).max(52).optional(),
+                topics: z.array(z.string().trim().min(1)).optional(),
+                status: z.enum(['DRAFT', 'PUBLISHED']).optional(),
+            }).parse(request.body);
+            if (input.title !== undefined)
+                mod.title = input.title;
+            if (input.weekNumber !== undefined)
+                mod.weekNumber = input.weekNumber;
+            if (input.topics !== undefined)
+                mod.topics = input.topics;
+            if (input.status !== undefined)
+                mod.status = input.status;
+            response.json({ module: mod });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    // Learning Material Repository & Text Extraction for Read Aloud
+    router.get('/lms/classes/:classId/materials', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const cls = assertClassAccess(request, String(request.params.classId), 'learn');
+            const isLecturerOrAdmin = request.appAuth.permissions.includes('lms.manage') ||
+                request.appAuth.roleKeys.includes('school_admin');
+            const publishedModuleIds = new Set(store.modules.filter((m) => m.classId === cls.id && (isLecturerOrAdmin || m.status === 'PUBLISHED')).map((m) => m.id));
+            const membershipId = request.appAuth.membershipId;
+            const items = store.materials
+                .filter((mat) => mat.classId === cls.id && publishedModuleIds.has(mat.moduleId))
+                .map((mat) => ({
+                ...mat,
+                completed: membershipId
+                    ? store.materialProgress.some((p) => p.materialId === mat.id && p.membershipId === membershipId)
+                    : false,
+            }));
+            response.json({ items });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.get('/lms/materials/:id', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const institutionId = request.appAuth.institutionId;
+            const material = store.materials.find((m) => m.id === request.params.id && m.institutionId === institutionId);
+            if (!material)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, material.classId, 'learn');
+            const membershipId = request.appAuth.membershipId;
+            const completed = membershipId
+                ? store.materialProgress.some((p) => p.materialId === material.id && p.membershipId === membershipId)
+                : false;
+            response.json({ material, completed });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.post('/lms/modules/:moduleId/materials', requireAuth, requireTenant, requirePerm('lms.manage'), async (request, response, next) => {
+        try {
+            const mod = store.modules.find((m) => m.id === request.params.moduleId && m.institutionId === request.appAuth.institutionId);
+            if (!mod)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, mod.classId, 'teach');
+            const input = z.object({
+                title: z.string().trim().min(1).max(160),
+                fileName: z.string().trim().min(1).max(200),
+                mimeType: z.string().trim().default('text/plain'),
+                contentBase64: z.string().optional(),
+                plainText: z.string().optional(),
+            }).parse(request.body);
+            let buffer;
+            if (input.contentBase64) {
+                const cleaned = input.contentBase64.includes(',')
+                    ? input.contentBase64.split(',')[1] ?? ''
+                    : input.contentBase64;
+                buffer = Buffer.from(cleaned, 'base64');
+            }
+            else if (input.plainText !== undefined) {
+                buffer = Buffer.from(input.plainText, 'utf8');
+            }
+            else {
+                throw new ApiError(400, 'MISSING_FILE_CONTENT', 'Provide contentBase64 or plainText to upload a material.');
+            }
+            const extracted = await extractTextFromDocument({
+                buffer,
+                fileName: input.fileName,
+                mimeType: input.mimeType,
+            });
+            const material = {
+                id: `mat_${randomUUID().slice(0, 8)}`,
+                institutionId: mod.institutionId,
+                classId: mod.classId,
+                moduleId: mod.id,
+                title: input.title,
+                fileName: input.fileName,
+                mimeType: input.mimeType,
+                sizeBytes: buffer.byteLength,
+                extractedText: extracted.text,
+                wordCount: extracted.wordCount,
+                uploadedById: request.appAuth.userId,
+                createdAt: new Date().toISOString(),
+            };
+            store.materials.push(material);
+            response.status(201).json({ material, extracted });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.delete('/lms/materials/:id', requireAuth, requireTenant, requirePerm('lms.manage'), (request, response, next) => {
+        try {
+            const idx = store.materials.findIndex((m) => m.id === request.params.id && m.institutionId === request.appAuth.institutionId);
+            if (idx === -1)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, store.materials[idx].classId, 'teach');
+            store.materials.splice(idx, 1);
+            response.json({ deleted: true });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    // Study Progress Tracking (Materials & Lessons)
+    router.get('/lms/classes/:classId/progress', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const cls = assertClassAccess(request, String(request.params.classId), 'learn');
+            const membershipId = request.appAuth.membershipId;
+            const classModuleIds = new Set(store.modules.filter((m) => m.classId === cls.id).map((m) => m.id));
+            const classLessonIds = new Set(store.lessons.filter((l) => classModuleIds.has(l.moduleId)).map((l) => l.id));
+            const classMaterialIds = new Set(store.materials.filter((m) => m.classId === cls.id).map((m) => m.id));
+            response.json({
+                completedLessonIds: store.lessonProgress
+                    .filter((p) => p.membershipId === membershipId && classLessonIds.has(p.lessonId))
+                    .map((p) => p.lessonId),
+                completedMaterialIds: store.materialProgress
+                    .filter((p) => p.membershipId === membershipId && classMaterialIds.has(p.materialId))
+                    .map((p) => p.materialId),
+            });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.post('/lms/materials/:id/progress', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const material = store.materials.find((m) => m.id === request.params.id && m.institutionId === request.appAuth.institutionId);
+            if (!material)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, material.classId, 'learn');
+            const membershipId = request.appAuth.membershipId;
+            const body = z.object({ completed: z.boolean().default(true) }).parse(request.body ?? {});
+            const existingIdx = store.materialProgress.findIndex((p) => p.materialId === material.id && p.membershipId === membershipId);
+            if (body.completed && existingIdx === -1) {
+                store.materialProgress.push({
+                    materialId: material.id,
+                    membershipId,
+                    completedAt: new Date().toISOString(),
+                });
+            }
+            else if (!body.completed && existingIdx !== -1) {
+                store.materialProgress.splice(existingIdx, 1);
+            }
+            response.json({ materialId: material.id, completed: body.completed });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.post('/lms/lessons/:id/progress', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const lesson = store.lessons.find((l) => l.id === request.params.id && l.institutionId === request.appAuth.institutionId);
+            if (!lesson)
+                throw notFound(getRequestId(request));
+            const mod = store.modules.find((m) => m.id === lesson.moduleId);
+            if (!mod)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, mod.classId, 'learn');
+            const membershipId = request.appAuth.membershipId;
+            const body = z.object({ completed: z.boolean().default(true) }).parse(request.body ?? {});
+            const existingIdx = store.lessonProgress.findIndex((p) => p.lessonId === lesson.id && p.membershipId === membershipId);
+            if (body.completed && existingIdx === -1) {
+                store.lessonProgress.push({
+                    lessonId: lesson.id,
+                    membershipId,
+                    completedAt: new Date().toISOString(),
+                });
+            }
+            else if (!body.completed && existingIdx !== -1) {
+                store.lessonProgress.splice(existingIdx, 1);
+            }
+            response.json({ lessonId: lesson.id, completed: body.completed });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    // Course Discussions & Questions
+    router.get('/lms/classes/:classId/discussions', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const cls = assertClassAccess(request, String(request.params.classId), 'learn');
+            const items = store.discussions.filter((d) => d.classId === cls.id && d.institutionId === cls.institutionId);
+            response.json({ items });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.post('/lms/classes/:classId/discussions', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const cls = assertClassAccess(request, String(request.params.classId), 'learn');
+            const input = z.object({
+                title: z.string().trim().min(1).max(160),
+                body: z.string().trim().min(1).max(4000),
+                moduleId: z.string().optional(),
+                materialId: z.string().optional(),
+                parentId: z.string().optional(),
+            }).parse(request.body);
+            const user = store.users.find((u) => u.id === request.appAuth.userId);
+            const discussion = {
+                id: `disc_${randomUUID().slice(0, 8)}`,
+                institutionId: cls.institutionId,
+                classId: cls.id,
+                moduleId: input.moduleId,
+                materialId: input.materialId,
+                parentId: input.parentId,
+                authorUserId: request.appAuth.userId,
+                authorName: user?.name ?? 'Member',
+                authorRole: request.appAuth.roleKeys[0] ?? 'member',
+                title: input.title,
+                body: input.body,
+                createdAt: new Date().toISOString(),
+            };
+            store.discussions.push(discussion);
+            response.status(201).json({ discussion });
         }
         catch (error) {
             next(error);
@@ -267,7 +519,12 @@ export function createLmsTeachRouter(store) {
                 throw notFound(getRequestId(request));
             }
             assertClassAccess(request, assignment.classId, 'learn');
-            const input = z.object({ textContent: z.string().min(1) }).parse(request.body);
+            const input = z.object({
+                textContent: z.string().min(1),
+                fileName: z.string().trim().max(200).optional(),
+                mimeType: z.string().trim().max(120).optional(),
+                sizeBytes: z.number().int().nonnegative().optional(),
+            }).parse(request.body);
             const now = Date.now();
             const deadlineMs = Date.parse(assignment.deadlineAt);
             const isLate = now > deadlineMs;
@@ -283,6 +540,9 @@ export function createLmsTeachRouter(store) {
                 membershipId,
                 version: priorVersions.length + 1,
                 textContent: input.textContent,
+                fileName: input.fileName,
+                mimeType: input.mimeType,
+                sizeBytes: input.sizeBytes,
                 isLate,
                 submittedAt: new Date(now).toISOString(),
             };
@@ -291,6 +551,26 @@ export function createLmsTeachRouter(store) {
                 submission,
                 receipt: { submissionId: submission.id, version: submission.version, submittedAt: submission.submittedAt, isLate },
             });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.get('/lms/assignments/:id/submissions', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const assignment = store.assignments.find((a) => a.id === request.params.id && a.institutionId === request.appAuth.institutionId);
+            if (!assignment)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, assignment.classId, 'learn');
+            const isLecturer = request.appAuth.permissions.includes('lms.manage');
+            const items = store.submissions
+                .filter((s) => s.assignmentId === assignment.id && (isLecturer || s.membershipId === request.appAuth.membershipId))
+                .map((s) => {
+                const mem = store.memberships.find((m) => m.id === s.membershipId);
+                const user = mem ? store.users.find((u) => u.id === mem.userId) : null;
+                return { ...s, studentName: user?.name ?? 'Student' };
+            });
+            response.json({ items });
         }
         catch (error) {
             next(error);
