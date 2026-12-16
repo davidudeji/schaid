@@ -268,6 +268,21 @@ test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
     });
     assert.equal(dupDoi.status, 409);
 
+    // Research project management and owner-controlled team membership
+    const updateProject = await api('/research/projects/proj_1', {
+      method: 'PATCH',
+      token: studentToken,
+      body: JSON.stringify({ description: 'Updated tenant isolation and citation research.' }),
+    });
+    assert.equal(updateProject.status, 200);
+
+    const addMember = await api('/research/projects/proj_1/members', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({ membershipId: 'mem_lecturer_atu', role: 'CONTRIBUTOR' }),
+    });
+    assert.equal(addMember.status, 201);
+
     // Course Module: Material Upload + Text Extraction + Study Progress + Discussions
     const lecturerLogin = await api('/auth/login', {
       method: 'POST',

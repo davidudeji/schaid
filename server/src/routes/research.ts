@@ -106,6 +106,127 @@ export function createResearchRouter(store: SchaidStore): Router {
     }
   });
 
+  router.patch('/research/projects/:id', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project } = assertProjectAccess(request, String(request.params.id), true);
+      const input = z.object({
+        title: z.string().trim().min(2).optional(),
+        description: z.string().optional(),
+        status: z.enum(['DRAFT', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED']).optional(),
+      }).parse(request.body);
+      if (input.title !== undefined) project.title = input.title;
+      if (input.description !== undefined) project.description = input.description;
+      if (input.status !== undefined) project.status = input.status;
+      response.json({ project });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete('/research/projects/:id', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project, member } = assertProjectAccess(request, String(request.params.id), true);
+      if (member?.role !== 'OWNER') {
+        throw new ApiError(403, 'FORBIDDEN', 'Only the project owner may archive a project.');
+      }
+      project.status = 'ARCHIVED';
+      response.json({ project });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Team collaboration
+  router.get('/research/projects/:id/members', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project } = assertProjectAccess(request, String(request.params.id));
+      response.json({ items: project.members });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/research/projects/:id/members', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project, member } = assertProjectAccess(request, String(request.params.id), true);
+      if (member?.role !== 'OWNER') {
+        throw new ApiError(403, 'FORBIDDEN', 'Only the project owner may manage team members.');
+      }
+      const input = z.object({
+        membershipId: z.string().trim().min(1),
+        role: z.enum(['CONTRIBUTOR', 'VIEWER']).default('CONTRIBUTOR'),
+      }).parse(request.body);
+      const membership = store.memberships.find(
+        (m) => m.id === input.membershipId && m.institutionId === project.institutionId,
+      );
+      if (!membership) throw notFound(getRequestId(request));
+      if (project.members.some((m) => m.membershipId === input.membershipId)) {
+        throw new ApiError(409, 'MEMBER_EXISTS', 'This membership is already on the project.');
+      }
+      const teamMember = { membershipId: input.membershipId, role: input.role };
+      project.members.push(teamMember);
+      response.status(201).json({ member: teamMember });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete('/research/projects/:id/members/:membershipId', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project, member } = assertProjectAccess(request, String(request.params.id), true);
+      if (member?.role !== 'OWNER') {
+        throw new ApiError(403, 'FORBIDDEN', 'Only the project owner may manage team members.');
+      }
+      const index = project.members.findIndex((m) => m.membershipId === request.params.membershipId);
+      if (index === -1) throw notFound(getRequestId(request));
+      if (project.members[index].role === 'OWNER') {
+        throw new ApiError(409, 'OWNER_CANNOT_BE_REMOVED', 'The project owner cannot be removed.');
+      }
+      project.members.splice(index, 1);
+      response.json({ removed: true });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/research/projects/:id/supervisor', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project } = assertProjectAccess(request, String(request.params.id), true);
+      if (!request.appAuth!.permissions.includes('research.supervisor.assign')) {
+        throw new ApiError(403, 'FORBIDDEN', 'The current user cannot assign supervisors.');
+      }
+      const input = z.object({
+        membershipId: z.string().trim().min(1),
+        startsAt: z.string().min(10),
+        endsAt: z.string().min(10).optional(),
+      }).parse(request.body);
+      const membership = store.memberships.find(
+        (m) => m.id === input.membershipId && m.institutionId === project.institutionId,
+      );
+      if (!membership) throw notFound(getRequestId(request));
+      project.supervisors = [{
+        membershipId: input.membershipId,
+        startsAt: input.startsAt,
+        endsAt: input.endsAt,
+      }];
+      for (const teamMember of project.members) {
+        const mem = store.memberships.find((m) => m.id === teamMember.membershipId);
+        if (mem) {
+          pushNotification(store, {
+            institutionId: project.institutionId,
+            userId: mem.userId,
+            category: 'research_supervision',
+            title: `Supervisor assigned to "${project.title}"`,
+            body: 'A supervisor is now assigned to this research project.',
+          });
+        }
+      }
+      response.status(201).json({ supervisor: project.supervisors[0] });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // Milestones & Supervisor Review (RES-003, RES-005, AC-RES-004, AC-RES-005)
   router.post('/research/projects/:id/milestones', requireAuth, requireTenant, (request, response, next) => {
     try {
