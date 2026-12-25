@@ -673,67 +673,71 @@ export default function Learning() {
   }
 
   return (
-    <main className="foundation-page">
-      <header className="foundation-header">
-        <div>
-          <p>Course workspace · {currentCourse.code}</p>
+    <main className="foundation-page course-workspace">
+      <header className="course-hero">
+        <div className="course-hero-copy">
+          <div className="course-hero-kicker">
+            <span>{currentCourse.code}</span>
+            <span>{currentCourse.department}</span>
+            <span>{currentCourse.semester}</span>
+          </div>
           <h1>{currentCourse.title}</h1>
+          <p>Structured modules, course materials, assessments, and progress for {currentCourse.code}.</p>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <select
-            aria-label="Select course"
-            value={currentCourse.code}
-            onChange={(e) => {
-              setSelectedCourseCode(e.target.value);
-              setSearchParams({ course: e.target.value });
-            }}
-            style={{
-              height: 38,
-              borderRadius: 10,
-              border: '1px solid var(--border-medium)',
-              background: 'var(--bg-elevated)',
-              color: 'var(--text-primary)',
-              padding: '0 12px',
-              fontSize: 13,
-            }}
-          >
-            {seedCourses.map((c) => (
-              <option key={c.id} value={c.code}>
-                {c.code} · {c.title}
-              </option>
-            ))}
-          </select>
-          <button
-            className="foundation-secondary"
-            type="button"
-            onClick={() => {
-              setUploadModuleId(modules[0]?.id ?? 'mod_1');
-              setUploadModalOpen(true);
-            }}
-          >
-            <Upload size={15} /> Upload material
-          </button>
-          <button className="foundation-primary" type="button" onClick={() => setModuleModalOpen(true)}>
-            <Plus size={15} /> Add module
-          </button>
+
+        <div className="course-hero-side">
+          <div className="course-progress-ring" style={{ '--course-progress': `${progressPercent * 3.6}deg` } as React.CSSProperties}>
+            <div>
+              <strong>{progressPercent}%</strong>
+              <span>studied</span>
+            </div>
+          </div>
+          <div className="course-hero-actions">
+            <select
+              aria-label="Select course"
+              value={currentCourse.code}
+              onChange={(e) => {
+                setSelectedCourseCode(e.target.value);
+                setSearchParams({ course: e.target.value });
+              }}
+            >
+              {seedCourses.map((c) => (
+                <option key={c.id} value={c.code}>
+                  {c.code} · {c.title}
+                </option>
+              ))}
+            </select>
+            <button
+              className="foundation-secondary"
+              type="button"
+              onClick={() => {
+                setUploadModuleId(modules[0]?.id ?? 'mod_1');
+                setUploadModalOpen(true);
+              }}
+            >
+              <Upload size={15} /> Upload material
+            </button>
+            <button className="foundation-primary" type="button" onClick={() => setModuleModalOpen(true)}>
+              <Plus size={15} /> Add module
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main Panel Tabs (Spec Section 5) */}
-      <nav className="foundation-toolbar" aria-label="Course workspace sections">
+      <nav className="course-tabs" aria-label="Course workspace sections">
         {([
           ['info', 'Course Info'],
-          ['syllabus', 'Syllabus Materials'],
+          ['syllabus', 'Syllabus & Materials'],
           ['assessments', 'Assessments'],
           ['quizzes', 'Quizzes'],
           ['notes', 'Private Notes'],
           ['announcements', 'Announcements'],
-          ['discussions', `Questions & Discussion (${discussions.length})`],
+          ['discussions', `Discussion (${discussions.length})`],
         ] as const).map(([key, label]) => (
           <button
             key={key}
             type="button"
-            className={tab === key ? 'foundation-primary' : 'foundation-secondary'}
+            className={tab === key ? 'course-tab course-tab-active' : 'course-tab'}
             onClick={() => setTab(key)}
           >
             {label}

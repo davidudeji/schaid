@@ -1,7 +1,8 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, BookOpen, CalendarDays, ScanLine, BarChart2,
-  Monitor, Bell, LogOut, Settings, ShieldCheck, ScrollText, Landmark, GraduationCap, ClipboardCheck, FlaskConical, Rocket
+  Monitor, Bell, LogOut, Settings, ScrollText, Landmark, GraduationCap,
+  ClipboardCheck, FlaskConical, Rocket, UserRoundCheck, WalletCards, ReceiptText
 } from 'lucide-react';
 import type { MouseEventHandler } from 'react';
 import { useAuth } from '../../lib/auth';
@@ -29,7 +30,6 @@ const navSections: NavSection[] = [
   {
     title: 'Foundation',
     items: [
-      { to: '/app/admin/users', label: 'People & roles', icon: <ShieldCheck size={16} /> },
       { to: '/app/audit', label: 'Audit log', icon: <ScrollText size={16} /> },
       { to: '/app/platform/institutions', label: 'Institutions', icon: <Landmark size={16} /> },
       { to: '/app/release', label: 'Release readiness', icon: <Rocket size={16} /> },
@@ -39,6 +39,14 @@ const navSections: NavSection[] = [
     title: 'Administration',
     items: [
       { to: '/app/admin/users', label: 'Users & RBAC', icon: <Users size={16} /> },
+      { to: '/app/admin/admissions', label: 'Admissions', icon: <UserRoundCheck size={16} /> },
+    ],
+  },
+  {
+    title: 'Finance',
+    items: [
+      { to: '/app/finance/fees', label: 'Fees & invoices', icon: <WalletCards size={16} /> },
+      { to: '/app/finance/payments', label: 'Payments', icon: <ReceiptText size={16} /> },
     ],
   },
   {
