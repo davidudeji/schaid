@@ -292,8 +292,9 @@ export function createSeededStore() {
             { id: 'evt_6', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', eventType: 'CLOCK_OUT', occurredAt: '2026-12-26T16:45:00.000Z', address: 'Physics Block', source: 'MANUAL', verificationStatus: 'UNAVAILABLE' },
         ],
         attendanceCorrections: [
-            { id: 'corr_1', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', subjectType: 'STAFF', requestDate: '2026-12-26', correctionType: 'CLOCK_IN', reason: 'Badge reader was unavailable', originalValue: '08:22', requestedValue: '08:10', status: 'PENDING', requestedById: 'usr_lecturer', createdAt: '2026-12-26T09:15:00.000Z' },
+            { id: 'corr_1', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', subjectType: 'STAFF', attendanceEventId: 'evt_5', requestDate: '2026-12-26', correctionType: 'CLOCK_IN', reason: 'Badge reader was unavailable', originalValue: '08:22', requestedValue: '08:10', status: 'PENDING', requestedById: 'usr_lecturer', createdAt: '2026-12-26T09:15:00.000Z' },
         ],
+        attendanceExceptionRecords: [],
         programs: [
             { id: 'prog_bsc_cs', institutionId: 'inst_atu', departmentId: 'dept_cs', name: 'BSc Computer Science', code: 'BSC-CS' },
         ],
@@ -352,6 +353,16 @@ export function createSeededStore() {
                 eventType: 'DEADLINE',
                 startAt: '2026-12-20T23:59:00.000Z',
                 endAt: '2026-12-20T23:59:00.000Z',
+                isPrivate: false,
+            },
+            {
+                id: 'cal_holiday_1',
+                institutionId: 'inst_atu',
+                sourceType: 'INSTITUTION',
+                title: 'New Year’s Day',
+                eventType: 'HOLIDAY',
+                startAt: '2027-01-01T00:00:00.000Z',
+                endAt: '2027-01-01T23:59:59.000Z',
                 isPrivate: false,
             },
         ],
@@ -511,6 +522,21 @@ export function createSeededStore() {
         gradeScores: [
             { id: 'gs_1', institutionId: 'inst_atu', componentId: 'cmp_1', studentId: 'mem_student_atu', marker: 'NUMERIC', numericScore: 12, feedback: 'Clear isolation analysis.', status: 'PUBLISHED' },
             { id: 'gs_2', institutionId: 'inst_atu', componentId: 'cmp_2', studentId: 'mem_student_atu', marker: 'NUMERIC', numericScore: 70, feedback: 'Solid exam performance.', status: 'PUBLISHED' },
+        ],
+        personalTasks: [
+            {
+                id: 'ptsk_1',
+                institutionId: 'inst_atu',
+                ownerId: 'usr_admin',
+                title: 'Review attendance correction queue',
+                description: 'Check pending badge corrections before Friday.',
+                priority: 2,
+                dueDate: '2026-12-27T23:59:00.000Z',
+                isCompleted: false,
+                order: 0,
+                createdAt: '2026-12-26T10:00:00.000Z',
+                updatedAt: '2026-12-26T10:00:00.000Z',
+            },
         ],
         researchProjects: [
             {

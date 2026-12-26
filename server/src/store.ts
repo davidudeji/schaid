@@ -547,6 +547,20 @@ export interface SchaidStore {
       verificationState: 'UNCONFIRMED' | 'CONFIRMED' | 'IMPORTED';
     }>;
   }>;
+  personalTasks: Array<{
+    id: string;
+    institutionId: string;
+    ownerId: string;
+    title: string;
+    description?: string;
+    priority: 1 | 2 | 3 | 4;
+    dueDate?: string;
+    isCompleted: boolean;
+    completedAt?: string;
+    order: number;
+    createdAt: string;
+    updatedAt: string;
+  }>;
 }
 
 export function createSeededStore(): SchaidStore {
@@ -994,6 +1008,21 @@ export function createSeededStore(): SchaidStore {
       { id: 'gs_2', institutionId: 'inst_atu', componentId: 'cmp_2', studentId: 'mem_student_atu', marker: 'NUMERIC', numericScore: 70, feedback: 'Solid exam performance.', status: 'PUBLISHED' },
     ],
 
+    personalTasks: [
+      {
+        id: 'ptsk_1',
+        institutionId: 'inst_atu',
+        ownerId: 'usr_admin',
+        title: 'Review attendance correction queue',
+        description: 'Check pending badge corrections before Friday.',
+        priority: 2,
+        dueDate: '2026-12-27T23:59:00.000Z',
+        isCompleted: false,
+        order: 0,
+        createdAt: '2026-12-26T10:00:00.000Z',
+        updatedAt: '2026-12-26T10:00:00.000Z',
+      },
+    ],
     researchProjects: [
       {
         id: 'proj_1',

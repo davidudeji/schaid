@@ -2,7 +2,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, BookOpen, CalendarDays, ScanLine, BarChart2,
   Monitor, Bell, LogOut, Settings, ScrollText, Landmark, GraduationCap,
-  ClipboardCheck, FlaskConical, Rocket, UserRoundCheck, WalletCards, ReceiptText
+  ClipboardCheck, FlaskConical, Rocket, UserRoundCheck, WalletCards, ReceiptText, CheckSquare
 } from 'lucide-react';
 import type { MouseEventHandler } from 'react';
 import { useAuth } from '../../lib/auth';
@@ -25,6 +25,7 @@ const navSections: NavSection[] = [
     title: 'Overview',
     items: [
       { to: '/app', label: 'Dashboard', icon: <LayoutDashboard size={16} /> },
+      { to: '/app/tasks', label: 'My tasks', icon: <CheckSquare size={16} /> },
     ],
   },
   {

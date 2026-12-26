@@ -136,6 +136,64 @@ test('API Acceptance: HR attendance aggregation and correction decisions', async
         });
     }
 });
+test('API Acceptance: Personal tasks are tenant and owner scoped', async () => {
+    const { server, api } = await startTestServer();
+    try {
+        const login = await api('/auth/login', {
+            method: 'POST',
+            body: JSON.stringify({
+                email: 'admin@atu.edu',
+                password: 'SchaidDemo2026!',
+                institutionId: 'inst_atu',
+            }),
+        });
+        assert.equal(login.status, 200);
+        const token = login.data.accessToken;
+        const created = await api('/tasks', {
+            method: 'POST',
+            token,
+            body: JSON.stringify({
+                title: 'Prepare semester review',
+                description: 'Compile open actions.',
+                priority: 2,
+                dueDate: '2026-12-30T23:59:00.000Z',
+            }),
+        });
+        assert.equal(created.status, 201);
+        assert.equal(created.data.task.title, 'Prepare semester review');
+        assert.equal(created.data.task.priority, 2);
+        const open = await api('/tasks?completed=false', { token });
+        assert.equal(open.status, 200);
+        assert.ok(open.data.items.some((task) => task.id === created.data.task.id));
+        const completed = await api(`/tasks/${created.data.task.id}`, {
+            method: 'PATCH',
+            token,
+            body: JSON.stringify({ isCompleted: true }),
+        });
+        assert.equal(completed.status, 200);
+        assert.equal(completed.data.task.isCompleted, true);
+        const switchInstitution = await api('/auth/switch-institution', {
+            method: 'POST',
+            token,
+            body: JSON.stringify({ institutionId: 'inst_sbs' }),
+        });
+        assert.equal(switchInstitution.status, 200);
+        const sbsToken = switchInstitution.data.accessToken;
+        const sbsTasks = await api(`/tasks/${created.data.task.id}`, { token: sbsToken });
+        assert.equal(sbsTasks.status, 404);
+        const deleted = await api(`/tasks/${created.data.task.id}`, {
+            method: 'DELETE',
+            token,
+        });
+        assert.equal(deleted.status, 200);
+    }
+    finally {
+        await new Promise((resolve) => {
+            server.closeAllConnections?.();
+            server.close(() => resolve());
+        });
+    }
+});
 test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
     const { server, api } = await startTestServer();
     try {

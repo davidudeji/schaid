@@ -42,6 +42,7 @@ import PlatformInstitutions from './pages/PlatformInstitutions';
 import ReleaseReadiness from './pages/ReleaseReadiness';
 import HrAttendance from './pages/hr/Attendance';
 import UnifiedAttendance from './pages/attendance/UnifiedAttendance';
+import Tasks from './pages/tasks/Tasks';
 
 export default function App() {
   return (
@@ -90,6 +91,7 @@ export default function App() {
 
           {/* Research */}
           <Route path="research" element={<Research />} />
+          <Route path="tasks" element={<Tasks />} />
 
           {/* Finance */}
           <Route path="finance/fees"      element={<Fees />} />

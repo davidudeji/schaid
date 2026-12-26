@@ -6,6 +6,12 @@ export const DEFAULT_ATTENDANCE_POLICY = {
     defaultRadiusMeters: 150,
     staffLateGraceMinutes: 0,
     studentLateGraceMinutes: 15,
+    earlyDepartureGraceMinutes: 0,
+    defaultBreakMinutes: 60,
+    maxBreakMinutes: 90,
+    halfDayThresholdMinutes: 240,
+    overtimeThresholdMinutes: 480,
+    workingDays: [1, 2, 3, 4, 5],
     allowSelfCorrection: true,
 };
 const EARTH_RADIUS_METERS = 6_371_000;
