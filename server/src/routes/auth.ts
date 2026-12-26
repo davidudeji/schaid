@@ -22,6 +22,7 @@ import {
   requireTenant,
 } from '../context.js';
 import { getPermissionsForRoles, type SchaidStore } from '../store.js';
+import { DEFAULT_ATTENDANCE_POLICY } from '../domain/geolocation.js';
 
 export function createAuthRouter(store: SchaidStore): Router {
   const router = Router();
@@ -476,6 +477,7 @@ export function createAuthRouter(store: SchaidStore): Router {
           timeZone: input.timeZone,
           status: 'ACTIVE' as const,
           absentPolicy: 'UNRESOLVED' as const,
+          attendancePolicy: { ...DEFAULT_ATTENDANCE_POLICY },
           createdAt: new Date().toISOString(),
         };
         store.institutions.push(institution);

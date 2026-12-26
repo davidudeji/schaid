@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { hashPassword, hashToken } from './domain/security.js';
 import type { AbsentPolicy } from './domain/rules.js';
+import {
+  DEFAULT_ATTENDANCE_POLICY,
+  type AdminGeoLocation,
+  type AttendancePolicy,
+  type LocationVerificationStatus,
+} from './domain/geolocation.js';
 
 export type InstitutionStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
 export type MembershipStatus = 'INVITED' | 'ACTIVE' | 'INACTIVE' | 'EXPIRED';
@@ -26,6 +32,7 @@ export interface InstitutionRecord {
   timeZone: string;
   status: InstitutionStatus;
   absentPolicy: AbsentPolicy;
+  attendancePolicy: AttendancePolicy;
   createdAt: string;
 }
 
@@ -133,6 +140,7 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     'calendar.override',
     'teach.override',
     'attendance.view',
+    'attendance.check_in',
     'attendance.manage',
     'attendance.approve',
     'attendance.override',
@@ -149,6 +157,7 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     'calendar.manage',
     'teach.override',
     'attendance.view',
+    'attendance.check_in',
     'attendance.manage',
     'attendance.approve',
     'file.read',
@@ -161,6 +170,7 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     'lms.manage',
     'teach.manage',
     'attendance.view',
+    'attendance.check_in',
     'research.create',
     'file.read',
     'file.write',
@@ -170,6 +180,7 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     'calendar.read',
     'lms.learn',
     'teach.view_own',
+    'attendance.check_in',
     'research.create',
     'file.read',
     'file.write',
@@ -178,12 +189,14 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     'institution.read',
     'calendar.read',
     'calendar.availability',
+    'attendance.check_in',
     'research.supervise',
     'file.read',
   ],
   researcher: [
     'institution.read',
     'calendar.read',
+    'attendance.check_in',
     'research.create',
     'file.read',
     'file.write',
@@ -231,7 +244,7 @@ export interface SchaidStore {
   }>;
   faculties: Array<{ id: string; institutionId: string; name: string; code: string; archivedAt?: string }>;
   departments: Array<{ id: string; institutionId: string; facultyId: string; name: string; code: string; archivedAt?: string }>;
-  branches: Array<{ id: string; institutionId: string; name: string; code: string }>;
+  branches: AdminGeoLocation[];
   employeeAttendanceProfiles: Array<{
     id: string;
     institutionId: string;
@@ -251,12 +264,20 @@ export interface SchaidStore {
     address?: string;
     latitude?: number;
     longitude?: number;
-    verificationStatus: 'VERIFIED' | 'UNVERIFIED' | 'UNAVAILABLE';
+    accuracyMeters?: number;
+    distanceMeters?: number;
+    locationId?: string;
+    locationName?: string;
+    source?: 'GEOLOCATION' | 'MANUAL' | 'SYSTEM';
+    verificationStatus: LocationVerificationStatus;
   }>;
   attendanceCorrections: Array<{
     id: string;
     institutionId: string;
     membershipId: string;
+    subjectType?: 'STAFF' | 'STUDENT';
+    sessionId?: string;
+    classId?: string;
     requestDate: string;
     correctionType: 'CLOCK_IN' | 'CLOCK_OUT' | 'STATUS';
     reason: string;
@@ -432,10 +453,29 @@ export interface SchaidStore {
     id: string;
     institutionId: string;
     classId: string;
+    title?: string;
     sessionDate: string;
     recordedById: string;
     createdAt: string;
-    records: Array<{ studentId: string; status: 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED' }>;
+    status?: 'OPEN' | 'CLOSED';
+    locationId?: string;
+    radiusOverrideMeters?: number;
+    opensAt?: string;
+    closesAt?: string;
+    lateGraceMinutes?: number;
+    records: Array<{
+      studentId: string;
+      status: 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED';
+      checkedInAt?: string;
+      method?: 'GEOLOCATION' | 'MANUAL' | 'CORRECTION';
+      latitude?: number;
+      longitude?: number;
+      accuracyMeters?: number;
+      distanceMeters?: number;
+      locationId?: string;
+      locationName?: string;
+      verificationStatus?: LocationVerificationStatus;
+    }>;
   }>;
   assessmentComponents: Array<{ id: string; institutionId: string; classId: string; name: string; maxScore: number; weightPercent: number }>;
   gradeScores: Array<{
@@ -503,6 +543,7 @@ export function createSeededStore(): SchaidStore {
     timeZone: 'Africa/Accra',
     status: 'ACTIVE',
     absentPolicy: 'ZERO',
+    attendancePolicy: { ...DEFAULT_ATTENDANCE_POLICY },
     createdAt: '2026-09-01T08:00:00.000Z',
   };
 
@@ -514,6 +555,7 @@ export function createSeededStore(): SchaidStore {
     timeZone: 'Africa/Accra',
     status: 'ACTIVE',
     absentPolicy: 'UNRESOLVED',
+    attendancePolicy: { ...DEFAULT_ATTENDANCE_POLICY },
     createdAt: '2026-09-02T08:00:00.000Z',
   };
 
@@ -663,22 +705,45 @@ export function createSeededStore(): SchaidStore {
       { id: 'dept_phys', institutionId: 'inst_atu', facultyId: 'fac_sci', name: 'Physics', code: 'PHY' },
     ],
     branches: [
-      { id: 'branch_main', institutionId: 'inst_atu', name: 'Main Campus', code: 'MAIN' },
+      {
+        id: 'branch_main',
+        institutionId: 'inst_atu',
+        name: 'Main Campus',
+        code: 'MAIN',
+        address: 'Main Campus, Accra',
+        latitude: 5.6037,
+        longitude: -0.1870,
+        radiusMeters: 200,
+        isDefault: true,
+        active: true,
+      },
+      {
+        id: 'branch_annex',
+        institutionId: 'inst_atu',
+        name: 'North Annex Campus',
+        code: 'ANNEX',
+        address: 'North Annex Road, Accra',
+        latitude: 5.6105,
+        longitude: -0.1942,
+        radiusMeters: 150,
+        isDefault: false,
+        active: true,
+      },
     ],
     employeeAttendanceProfiles: [
       { id: 'emp_admin', institutionId: 'inst_atu', membershipId: 'mem_admin_atu', employeeNumber: 'EMP-001', departmentId: 'dept_cs', branchId: 'branch_main', scheduleStart: '08:00', scheduleEnd: '17:00' },
       { id: 'emp_lecturer', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', employeeNumber: 'EMP-002', departmentId: 'dept_cs', branchId: 'branch_main', scheduleStart: '08:00', scheduleEnd: '17:00' },
     ],
     employeeClockEvents: [
-      { id: 'evt_1', institutionId: 'inst_atu', membershipId: 'mem_admin_atu', eventType: 'CLOCK_IN', occurredAt: '2026-12-26T07:58:00.000Z', address: 'Main Campus, Accra', latitude: 5.6037, longitude: -0.1870, verificationStatus: 'VERIFIED' },
-      { id: 'evt_2', institutionId: 'inst_atu', membershipId: 'mem_admin_atu', eventType: 'BREAK_START', occurredAt: '2026-12-26T12:30:00.000Z', address: 'Main Campus, Accra', verificationStatus: 'VERIFIED' },
-      { id: 'evt_3', institutionId: 'inst_atu', membershipId: 'mem_admin_atu', eventType: 'BREAK_END', occurredAt: '2026-12-26T13:00:00.000Z', address: 'Main Campus, Accra', verificationStatus: 'VERIFIED' },
-      { id: 'evt_4', institutionId: 'inst_atu', membershipId: 'mem_admin_atu', eventType: 'CLOCK_OUT', occurredAt: '2026-12-26T17:02:00.000Z', address: 'Main Campus, Accra', latitude: 5.6037, longitude: -0.1870, verificationStatus: 'VERIFIED' },
-      { id: 'evt_5', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', eventType: 'CLOCK_IN', occurredAt: '2026-12-26T08:22:00.000Z', address: 'Physics Block', latitude: 5.6042, longitude: -0.1865, verificationStatus: 'UNVERIFIED' },
-      { id: 'evt_6', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', eventType: 'CLOCK_OUT', occurredAt: '2026-12-26T16:45:00.000Z', address: 'Physics Block', verificationStatus: 'UNAVAILABLE' },
+      { id: 'evt_1', institutionId: 'inst_atu', membershipId: 'mem_admin_atu', eventType: 'CLOCK_IN', occurredAt: '2026-12-26T07:58:00.000Z', address: 'Main Campus, Accra', latitude: 5.6037, longitude: -0.1870, distanceMeters: 0, accuracyMeters: 12, locationId: 'branch_main', locationName: 'Main Campus', source: 'GEOLOCATION', verificationStatus: 'VERIFIED' },
+      { id: 'evt_2', institutionId: 'inst_atu', membershipId: 'mem_admin_atu', eventType: 'BREAK_START', occurredAt: '2026-12-26T12:30:00.000Z', address: 'Main Campus, Accra', locationId: 'branch_main', locationName: 'Main Campus', source: 'GEOLOCATION', verificationStatus: 'VERIFIED' },
+      { id: 'evt_3', institutionId: 'inst_atu', membershipId: 'mem_admin_atu', eventType: 'BREAK_END', occurredAt: '2026-12-26T13:00:00.000Z', address: 'Main Campus, Accra', locationId: 'branch_main', locationName: 'Main Campus', source: 'GEOLOCATION', verificationStatus: 'VERIFIED' },
+      { id: 'evt_4', institutionId: 'inst_atu', membershipId: 'mem_admin_atu', eventType: 'CLOCK_OUT', occurredAt: '2026-12-26T17:02:00.000Z', address: 'Main Campus, Accra', latitude: 5.6037, longitude: -0.1870, distanceMeters: 0, accuracyMeters: 10, locationId: 'branch_main', locationName: 'Main Campus', source: 'GEOLOCATION', verificationStatus: 'VERIFIED' },
+      { id: 'evt_5', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', eventType: 'CLOCK_IN', occurredAt: '2026-12-26T08:22:00.000Z', address: 'Physics Block', latitude: 5.6042, longitude: -0.1865, distanceMeters: 78.7, accuracyMeters: 42, locationId: 'branch_main', locationName: 'Main Campus', source: 'GEOLOCATION', verificationStatus: 'UNVERIFIED' },
+      { id: 'evt_6', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', eventType: 'CLOCK_OUT', occurredAt: '2026-12-26T16:45:00.000Z', address: 'Physics Block', source: 'MANUAL', verificationStatus: 'UNAVAILABLE' },
     ],
     attendanceCorrections: [
-      { id: 'corr_1', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', requestDate: '2026-12-26', correctionType: 'CLOCK_IN', reason: 'Badge reader was unavailable', originalValue: '08:22', requestedValue: '08:10', status: 'PENDING', requestedById: 'usr_lecturer', createdAt: '2026-12-26T09:15:00.000Z' },
+      { id: 'corr_1', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', subjectType: 'STAFF', requestDate: '2026-12-26', correctionType: 'CLOCK_IN', reason: 'Badge reader was unavailable', originalValue: '08:22', requestedValue: '08:10', status: 'PENDING', requestedById: 'usr_lecturer', createdAt: '2026-12-26T09:15:00.000Z' },
     ],
     programs: [
       { id: 'prog_bsc_cs', institutionId: 'inst_atu', departmentId: 'dept_cs', name: 'BSc Computer Science', code: 'BSC-CS' },
@@ -852,10 +917,44 @@ export function createSeededStore(): SchaidStore {
         id: 'att_1',
         institutionId: 'inst_atu',
         classId: 'cls_cs301_a',
+        title: 'CS-301 Lecture: Composite Keys',
         sessionDate: '2026-12-12T10:00:00.000Z',
         recordedById: 'usr_lecturer',
         createdAt: '2026-12-12T10:00:00.000Z',
-        records: [{ studentId: 'mem_student_atu', status: 'PRESENT' }],
+        status: 'CLOSED',
+        locationId: 'branch_main',
+        opensAt: '2026-12-12T10:00:00.000Z',
+        closesAt: '2026-12-12T12:00:00.000Z',
+        lateGraceMinutes: 15,
+        records: [
+          {
+            studentId: 'mem_student_atu',
+            status: 'PRESENT',
+            checkedInAt: '2026-12-12T10:04:00.000Z',
+            method: 'GEOLOCATION',
+            latitude: 5.6037,
+            longitude: -0.187,
+            accuracyMeters: 14,
+            distanceMeters: 0,
+            locationId: 'branch_main',
+            locationName: 'Main Campus',
+            verificationStatus: 'VERIFIED',
+          },
+        ],
+      },
+      {
+        id: 'att_2',
+        institutionId: 'inst_atu',
+        classId: 'cls_cs301_a',
+        title: 'CS-301 Live Studio Check-In',
+        sessionDate: '2026-12-26T10:00:00.000Z',
+        recordedById: 'usr_lecturer',
+        createdAt: '2026-12-26T10:00:00.000Z',
+        status: 'OPEN',
+        locationId: 'branch_main',
+        opensAt: '2026-12-26T00:00:00.000Z',
+        lateGraceMinutes: 15,
+        records: [],
       },
     ],
     assessmentComponents: [

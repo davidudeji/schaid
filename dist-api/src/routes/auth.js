@@ -5,6 +5,7 @@ import { ApiError, notFound } from '../errors.js';
 import { generateOpaqueToken, hashPassword, hashToken, signDownloadUrl, validatePasswordStrength, verifyDownloadUrl, verifyPassword, } from '../domain/security.js';
 import { getJwtSecret, getRequestId, issueAccessToken, pushNotification, recordAudit, requireAuthMiddleware, requirePerm, requireTenant, } from '../context.js';
 import { getPermissionsForRoles } from '../store.js';
+import { DEFAULT_ATTENDANCE_POLICY } from '../domain/geolocation.js';
 export function createAuthRouter(store) {
     const router = Router();
     const requireAuth = requireAuthMiddleware(store);
@@ -411,6 +412,7 @@ export function createAuthRouter(store) {
                 timeZone: input.timeZone,
                 status: 'ACTIVE',
                 absentPolicy: 'UNRESOLVED',
+                attendancePolicy: { ...DEFAULT_ATTENDANCE_POLICY },
                 createdAt: new Date().toISOString(),
             };
             store.institutions.push(institution);

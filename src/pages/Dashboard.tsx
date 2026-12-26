@@ -31,7 +31,7 @@ export default function Dashboard() {
           <h1>Good morning, Dr. Amara.</h1>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <Link className="foundation-secondary" to="/app/academic/attendance">
+          <Link className="foundation-secondary" to="/app/attendance/check-in">
             Mark attendance
           </Link>
           <Link className="foundation-primary" to="/app/academic/grades">
@@ -90,7 +90,7 @@ export default function Dashboard() {
           </div>
           <div style={{ display: 'grid', gap: 10, padding: 16 }}>
             {[
-              ['8', 'Students below 75% attendance', '/app/academic/attendance'],
+              ['8', 'Students below 75% attendance', '/app/attendance/sessions'],
               ['3', 'Assessment sheets awaiting approval', '/app/academic/grades'],
               ['14', 'Unreconciled fee payments', '/app/finance/payments'],
             ].map(([count, label, to]) => (

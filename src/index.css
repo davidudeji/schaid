@@ -4120,6 +4120,59 @@ td strong { color: var(--text-primary); font-weight: 600; }
 .status-on_leave { background: var(--violet-glow); color: var(--violet-400); gap: 4px; }
 .hr-detail-backdrop { position: fixed; inset: 0; z-index: 80; background: rgba(2, 6, 23, 0.72); display: flex; justify-content: flex-end; }
 .hr-detail-drawer { width: min(440px, calc(100vw - 24px)); height: 100%; overflow-y: auto; background: var(--bg-surface); border-left: 1px solid var(--border-medium); padding: 20px; box-shadow: var(--shadow-lg); }
+.status-excused { background: var(--sky-glow); color: var(--sky-400); gap: 4px; }
+.attendance-muted { color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+.attendance-empty { padding: 24px; color: var(--text-muted); font-size: 13px; text-align: center; }
+.attendance-geo-banner { padding: 18px 20px; display: grid; gap: 14px; }
+.attendance-geo-banner-main { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.attendance-geo-orb { width: 44px; height: 44px; flex: 0 0 44px; display: grid; place-items: center; border-radius: 12px; background: var(--bg-elevated); color: var(--text-muted); border: 1px solid var(--border-medium); }
+.attendance-geo-orb.ok { background: var(--emerald-glow); color: var(--emerald-400); border-color: rgba(16, 185, 129, 0.35); }
+.attendance-geo-orb.warn { background: var(--amber-glow); color: var(--amber-400); border-color: rgba(245, 158, 11, 0.35); }
+.attendance-distance-track { margin-top: 8px; height: 6px; width: 100%; max-width: 420px; border-radius: 99px; background: var(--bg-elevated); overflow: hidden; }
+.attendance-distance-fill { height: 100%; border-radius: 99px; transition: width 0.25s ease; }
+.attendance-distance-fill.ok { background: var(--emerald-400); }
+.attendance-distance-fill.warn { background: var(--amber-400); }
+.attendance-location-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.attendance-location-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 99px; border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text-secondary); font-size: 11px; cursor: pointer; }
+.attendance-location-chip small { color: var(--text-muted); }
+.attendance-location-chip.active { border-color: var(--indigo-400); background: var(--indigo-glow); color: var(--text-primary); }
+.attendance-split-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.attendance-sessions-layout { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.attendance-session-row { width: 100%; text-align: left; display: grid; gap: 2px; padding: 14px 16px; border-bottom: 1px solid var(--border); background: transparent; cursor: pointer; }
+.attendance-session-row:hover { background: var(--bg-elevated); }
+.attendance-session-row.active { background: var(--indigo-glow); border-left: 3px solid var(--indigo-400); }
+.attendance-session-card { padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elevated); }
+.attendance-panel-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.attendance-panel-head h2 { font-size: 18px; color: var(--text-primary); margin-top: 2px; }
+.attendance-mini-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.attendance-mini-stats > div { padding: 10px 12px; border-radius: 8px; background: var(--bg-elevated); border: 1px solid var(--border); display: grid; gap: 2px; }
+.attendance-mini-stats small { color: var(--text-muted); font-size: 10px; text-transform: uppercase; font-weight: 700; }
+.attendance-mini-stats strong { color: var(--text-primary); font-size: 14px; }
+.attendance-action-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.attendance-timeline-item { display: flex; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--bg-elevated); border: 1px solid var(--border); font-size: 12px; }
+.attendance-timeline-item small { display: block; color: var(--text-muted); margin-top: 2px; }
+.attendance-scope-toggle { display: inline-flex; border: 1px solid var(--border-medium); border-radius: var(--radius-md); overflow: hidden; background: var(--bg-elevated); }
+.attendance-scope-toggle button { height: 36px; padding: 0 12px; font-size: 12px; font-weight: 600; color: var(--text-muted); background: transparent; cursor: pointer; }
+.attendance-scope-toggle button.active { background: var(--indigo-500); color: #fff; }
+.attendance-unified-grid { grid-template-columns: 1.7fr 1.1fr 0.9fr 1fr 0.85fr; }
+.attendance-roster-grid { grid-template-columns: 1.5fr 1fr 1.6fr; }
+.attendance-corr-grid { grid-template-columns: 1.4fr 0.9fr 0.9fr 1.2fr 170px; }
+.attendance-loc-grid { grid-template-columns: 1.6fr 1fr 0.6fr 0.65fr 190px; }
+.attendance-report-grid { grid-template-columns: 1.6fr 0.9fr 0.9fr 0.8fr; }
+.attendance-type-staff { background: var(--violet-glow); color: var(--violet-400); }
+.attendance-type-student { background: var(--sky-glow); color: var(--sky-400); }
+.attendance-ver-verified { background: var(--emerald-glow); color: var(--emerald-400); gap: 4px; }
+.attendance-ver-unverified { background: var(--amber-glow); color: var(--amber-400); gap: 4px; }
+.attendance-ver-unavailable { background: var(--bg-elevated); color: var(--text-muted); gap: 4px; border: 1px solid var(--border); }
+.attendance-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.attendance-field { display: grid; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+.attendance-field span { font-weight: 600; }
+.attendance-checkbox { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); cursor: pointer; }
+@media (max-width: 900px) {
+  .attendance-sessions-layout { grid-template-columns: 1fr; }
+  .attendance-form-grid { grid-template-columns: 1fr; }
+  .attendance-mini-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .status-active { background: var(--emerald-glow); color: var(--emerald-400); }
 .status-suspended { background: var(--rose-glow); color: var(--rose-400); }
 .status-pending { background: var(--amber-glow); color: var(--amber-400); }

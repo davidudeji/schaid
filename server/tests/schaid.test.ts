@@ -17,6 +17,10 @@ import {
   verifyDownloadUrl,
 } from '../src/domain/security.js';
 import { extractTextFromDocument } from '../src/domain/textExtractor.js';
+import {
+  haversineDistanceMeters,
+  verifyAgainstAdminLocations,
+} from '../src/domain/geolocation.js';
 
 async function startTestServer() {
   const { app, store } = createApp();
@@ -180,7 +184,10 @@ test('API Acceptance: HR attendance aggregation and correction decisions', async
     const pendingAgain = await api('/hr/attendance/corrections/pending', { token });
     assert.equal(pendingAgain.data.items.length, 0);
   } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      server.closeAllConnections?.();
+      server.close(() => resolve());
+    });
   }
 });
 
@@ -372,7 +379,10 @@ test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
     assert.equal(listDisc.status, 200);
     assert.ok((listDisc.data.items as unknown[]).length >= 2);
   } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      server.closeAllConnections?.();
+      server.close(() => resolve());
+    });
   }
 });
 
@@ -394,4 +404,244 @@ test('Text extraction layer: extracts TXT and literal PDF text cleanly', async (
   });
   assert.equal(pdf.format, 'pdf');
   assert.match(pdf.text, /Course Syllabus Overview/);
+});
+
+test('Domain geolocation: Haversine distance, geofence matching, and accuracy guard', () => {
+  const samePoint = haversineDistanceMeters(5.6037, -0.1870, 5.6037, -0.1870);
+  assert.equal(samePoint, 0);
+
+  const nearby = haversineDistanceMeters(5.6037, -0.1870, 5.6042, -0.1865);
+  assert.ok(nearby > 70 && nearby < 85, `expected ~78m, got ${nearby}`);
+
+  const locations = [
+    {
+      id: 'loc_1',
+      institutionId: 'inst_atu',
+      name: 'Main Campus',
+      code: 'MAIN',
+      latitude: 5.6037,
+      longitude: -0.1870,
+      radiusMeters: 150,
+      isDefault: true,
+      active: true,
+    },
+  ];
+
+  const inside = verifyAgainstAdminLocations({
+    coords: { latitude: 5.6042, longitude: -0.1865, accuracyMeters: 20 },
+    locations,
+  });
+  assert.equal(inside.status, 'VERIFIED');
+  assert.equal(inside.withinGeofence, true);
+  assert.equal(inside.matchedLocationId, 'loc_1');
+
+  const outside = verifyAgainstAdminLocations({
+    coords: { latitude: 5.6200, longitude: -0.2000, accuracyMeters: 15 },
+    locations,
+  });
+  assert.equal(outside.status, 'UNVERIFIED');
+  assert.equal(outside.withinGeofence, false);
+
+  const poorAccuracy = verifyAgainstAdminLocations({
+    coords: { latitude: 5.6037, longitude: -0.1870, accuracyMeters: 300 },
+    locations,
+    maxAccuracyMeters: 100,
+    requireHighAccuracy: true,
+  });
+  assert.equal(poorAccuracy.status, 'UNVERIFIED');
+  assert.match(poorAccuracy.reason, /GPS accuracy/);
+
+  const missingCoords = verifyAgainstAdminLocations({
+    coords: null,
+    locations,
+  });
+  assert.equal(missingCoords.status, 'UNAVAILABLE');
+});
+
+test('API Acceptance: unified geolocation attendance for staff and students', async () => {
+  const { server, api } = await startTestServer();
+  try {
+    const adminLogin = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'admin@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminToken = adminLogin.data.accessToken as string;
+
+    const lecturerLogin = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'lecturer@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+    });
+    const lecturerToken = lecturerLogin.data.accessToken as string;
+
+    const studentLogin = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'student@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+    });
+    const studentToken = studentLogin.data.accessToken as string;
+
+    // Admin creates a new geofence location
+    const createLoc = await api('/attendance/locations', {
+      method: 'POST',
+      token: adminToken,
+      body: JSON.stringify({
+        name: 'Engineering Block',
+        code: 'ENG',
+        address: 'South Wing, Accra',
+        latitude: 5.6050,
+        longitude: -0.1880,
+        radiusMeters: 100,
+        isDefault: false,
+      }),
+    });
+    assert.equal(createLoc.status, 201);
+    const engId = createLoc.data.location.id as string;
+
+    // Cross-tenant admin cannot modify ATU location
+    const sbsSwitch = await api('/auth/switch-institution', {
+      method: 'POST',
+      token: adminToken,
+      body: JSON.stringify({ institutionId: 'inst_sbs' }),
+    });
+    const sbsToken = sbsSwitch.data.accessToken as string;
+    const crossTenantLoc = await api(`/attendance/locations/${engId}`, {
+      method: 'PATCH',
+      token: sbsToken,
+      body: JSON.stringify({ radiusMeters: 500 }),
+    });
+    assert.equal(crossTenantLoc.status, 404);
+
+    // Enable strict geofence enforcement for both staff and students
+    const policyRes = await api('/attendance/settings', {
+      method: 'PATCH',
+      token: adminToken,
+      body: JSON.stringify({
+        enforceGeofenceForStaff: true,
+        enforceGeofenceForStudents: true,
+      }),
+    });
+    assert.equal(policyRes.status, 200);
+    assert.equal(policyRes.data.policy.enforceGeofenceForStaff, true);
+
+    // Lecturer cannot clock in from outside geofence
+    const staffOutOfRange = await api('/attendance/staff/clock', {
+      method: 'POST',
+      token: lecturerToken,
+      body: JSON.stringify({
+        eventType: 'CLOCK_IN',
+        latitude: 5.6500,
+        longitude: -0.2500,
+        accuracyMeters: 15,
+      }),
+    });
+    assert.equal(staffOutOfRange.status, 403);
+    assert.equal(staffOutOfRange.data.error.code, 'OUTSIDE_GEOFENCE');
+
+    // Lecturer opens a geo-fenced class session bound to Engineering Block
+    const openSession = await api('/attendance/sessions', {
+      method: 'POST',
+      token: lecturerToken,
+      body: JSON.stringify({
+        classId: 'cls_cs301_a',
+        title: 'CS-301 Lab Geolocation Check',
+        locationId: engId,
+        lateGraceMinutes: 15,
+      }),
+    });
+    assert.equal(openSession.status, 201);
+    const sessionId = openSession.data.session.id as string;
+
+    // Student blocked when checking in outside Engineering Block
+    const stuBlocked = await api('/attendance/student/check-in', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({
+        sessionId,
+        latitude: 5.6037,
+        longitude: -0.1870,
+        accuracyMeters: 12,
+      }),
+    });
+    assert.equal(stuBlocked.status, 403);
+    assert.equal(stuBlocked.data.error.code, 'OUTSIDE_GEOFENCE');
+
+    // Student succeeds inside Engineering Block
+    const stuOk = await api('/attendance/student/check-in', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({
+        sessionId,
+        latitude: 5.6051,
+        longitude: -0.1881,
+        accuracyMeters: 10,
+      }),
+    });
+    assert.equal(stuOk.status, 201);
+    assert.equal(stuOk.data.verification.status, 'VERIFIED');
+    assert.equal(stuOk.data.record.status, 'PRESENT');
+
+    // Duplicate check-in is rejected
+    const stuDup = await api('/attendance/student/check-in', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({
+        sessionId,
+        latitude: 5.6051,
+        longitude: -0.1881,
+        accuracyMeters: 10,
+      }),
+    });
+    assert.equal(stuDup.status, 409);
+
+    // Location in use cannot be deleted
+    const delInUse = await api(`/attendance/locations/${engId}`, {
+      method: 'DELETE',
+      token: adminToken,
+    });
+    assert.equal(delInUse.status, 409);
+
+    // Unified overview includes both staff and student rows for today
+    const today = new Date().toISOString().slice(0, 10);
+    const overview = await api(`/attendance/overview?date=${today}&subjectType=all`, { token: adminToken });
+    assert.equal(overview.status, 200);
+    assert.ok(overview.data.items.some((row: any) => row.subjectType === 'STAFF'));
+    assert.ok(overview.data.items.some((row: any) => row.subjectType === 'STUDENT'));
+
+    // Student submits an excuse request for session att_1 and admin approves it -> applies to session record
+    const excuse = await api('/attendance/corrections', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({
+        subjectType: 'STUDENT',
+        sessionId: 'att_1',
+        requestDate: '2026-12-12',
+        correctionType: 'STATUS',
+        originalValue: 'PRESENT',
+        requestedValue: 'EXCUSED',
+        reason: 'Medical appointment note attached',
+      }),
+    });
+    assert.equal(excuse.status, 201);
+
+    const approveExcuse = await api(`/attendance/corrections/${excuse.data.correction.id}/approve`, {
+      method: 'POST',
+      token: adminToken,
+      body: JSON.stringify({ reason: 'Approved medical excuse' }),
+    });
+    assert.equal(approveExcuse.status, 200);
+
+    const sessionsAfter = await api('/attendance/sessions', { token: adminToken });
+    const att1 = sessionsAfter.data.items.find((s: any) => s.id === 'att_1');
+    assert.equal(att1.records.find((r: any) => r.studentId === 'mem_student_atu').status, 'EXCUSED');
+
+    // CSV export returns text/csv header row
+    const csv = await api(`/attendance/reports/export.csv?date=${today}&subjectType=all`, { token: adminToken });
+    assert.equal(csv.status, 200);
+    assert.match(String(csv.data), /^Date,Type,Name,ID\/Course/);
+  } finally {
+    await new Promise<void>((resolve) => {
+      server.closeAllConnections?.();
+      server.close(() => resolve());
+    });
+  }
 });

@@ -41,6 +41,7 @@ import AuditLog from './pages/AuditLog';
 import PlatformInstitutions from './pages/PlatformInstitutions';
 import ReleaseReadiness from './pages/ReleaseReadiness';
 import HrAttendance from './pages/hr/Attendance';
+import UnifiedAttendance from './pages/attendance/UnifiedAttendance';
 
 export default function App() {
   return (
@@ -73,6 +74,12 @@ export default function App() {
           <Route path="academic/courses"    element={<Courses />} />
           <Route path="academic/timetable"  element={<Timetable />} />
           <Route path="academic/attendance" element={<Attendance />} />
+          <Route path="attendance" element={<UnifiedAttendance />} />
+          <Route path="attendance/check-in" element={<UnifiedAttendance initialTab="check-in" />} />
+          <Route path="attendance/sessions" element={<UnifiedAttendance initialTab="sessions" initialScope="student" />} />
+          <Route path="attendance/approvals" element={<UnifiedAttendance initialTab="approvals" />} />
+          <Route path="attendance/reports" element={<UnifiedAttendance initialTab="reports" />} />
+          <Route path="attendance/locations" element={<UnifiedAttendance initialTab="locations" />} />
           <Route path="academic/grades"     element={<Grades />} />
           <Route path="academic/learning"     element={<Learning />} />
           <Route path="hr/attendance" element={<HrAttendance mode="overview" />} />

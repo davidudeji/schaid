@@ -2,40 +2,17 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { ApiError, notFound } from '../errors.js';
 import { getRequestId, recordAudit, requireAuthMiddleware, requirePerm, requireTenant, } from '../context.js';
-function dateKey(value) {
-    return value.slice(0, 10);
-}
-function clockTime(value) {
-    return value ? new Date(value).toISOString().slice(11, 16) : null;
-}
-function calculateDuration(events) {
-    const ordered = [...events].sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
-    let workedMs = 0;
-    let clockIn = null;
-    let breakStart = null;
-    for (const event of ordered) {
-        const time = Date.parse(event.occurredAt);
-        if (event.eventType === 'CLOCK_IN')
-            clockIn = clockIn ?? time;
-        if (event.eventType === 'CLOCK_OUT' && clockIn !== null) {
-            workedMs += Math.max(0, time - clockIn);
-            clockIn = null;
-        }
-        if (event.eventType === 'BREAK_START')
-            breakStart = time;
-        if (event.eventType === 'BREAK_END' && breakStart !== null) {
-            workedMs -= Math.max(0, time - breakStart);
-            breakStart = null;
-        }
-    }
-    return Math.max(0, Math.round(workedMs / 60000));
-}
+import { applyApprovedCorrection, getInstitutionTimeZone, getStaffDaySummary, } from './attendance.js';
+import { getLocalDateKey } from '../domain/geolocation.js';
 export function createHrAttendanceRouter(store) {
     const router = Router();
     const requireAuth = requireAuthMiddleware(store);
     router.get('/hr/attendance/daily', requireAuth, requireTenant, requirePerm('attendance.view'), (request, response) => {
         const institutionId = request.appAuth.institutionId;
-        const date = typeof request.query.date === 'string' ? request.query.date.slice(0, 10) : new Date().toISOString().slice(0, 10);
+        const timeZone = getInstitutionTimeZone(store, institutionId);
+        const date = typeof request.query.date === 'string'
+            ? request.query.date.slice(0, 10)
+            : getLocalDateKey(new Date().toISOString(), timeZone);
         const search = typeof request.query.search === 'string' ? request.query.search.trim().toLowerCase() : '';
         const departmentId = typeof request.query.departmentId === 'string' ? request.query.departmentId : '';
         const branchId = typeof request.query.branchId === 'string' ? request.query.branchId : '';
@@ -46,47 +23,9 @@ export function createHrAttendanceRouter(store) {
         const profiles = store.employeeAttendanceProfiles.filter((profile) => profile.institutionId === institutionId
             && (!departmentId || profile.departmentId === departmentId)
             && (!branchId || profile.branchId === branchId));
-        const rows = profiles.map((profile) => {
-            const membership = store.memberships.find((item) => item.id === profile.membershipId);
-            const user = membership ? store.users.find((item) => item.id === membership.userId) : undefined;
-            const department = profile.departmentId ? store.departments.find((item) => item.id === profile.departmentId) : undefined;
-            const branch = store.branches.find((item) => item.id === profile.branchId);
-            const events = store.employeeClockEvents
-                .filter((event) => event.institutionId === institutionId && event.membershipId === profile.membershipId && dateKey(event.occurredAt) === date)
-                .sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
-            const clockIns = events.filter((event) => event.eventType === 'CLOCK_IN');
-            const clockOuts = events.filter((event) => event.eventType === 'CLOCK_OUT');
-            const firstClockIn = clockIns[0];
-            const lastClockOut = clockOuts.at(-1);
-            let attendanceStatus = 'ABSENT';
-            if (firstClockIn) {
-                const minute = new Date(firstClockIn.occurredAt).getUTCHours() * 60 + new Date(firstClockIn.occurredAt).getUTCMinutes();
-                const [hour, scheduleMinute] = profile.scheduleStart.split(':').map(Number);
-                attendanceStatus = minute > hour * 60 + scheduleMinute ? 'LATE' : 'PRESENT';
-            }
-            const approvedLeave = store.attendanceCorrections.some((item) => item.institutionId === institutionId
-                && item.membershipId === profile.membershipId
-                && item.requestDate === date
-                && item.correctionType === 'STATUS'
-                && item.requestedValue === 'ON_LEAVE'
-                && item.status === 'APPROVED');
-            if (approvedLeave)
-                attendanceStatus = 'ON_LEAVE';
-            return {
-                membershipId: profile.membershipId,
-                employeeId: profile.employeeNumber,
-                name: user?.name ?? 'Unknown employee',
-                department: department?.name ?? 'Unassigned',
-                branch: branch?.name ?? 'Unassigned',
-                firstClockIn: clockTime(firstClockIn?.occurredAt),
-                lastClockOut: clockTime(lastClockOut?.occurredAt),
-                status: attendanceStatus,
-                durationMinutes: calculateDuration(events),
-                firstLocation: firstClockIn?.address ?? null,
-                firstLocationVerification: firstClockIn?.verificationStatus ?? 'UNAVAILABLE',
-                events,
-            };
-        }).filter((row) => {
+        const rows = profiles
+            .map((profile) => getStaffDaySummary(store, institutionId, profile, date))
+            .filter((row) => {
             const matchesSearch = !search || row.name.toLowerCase().includes(search) || row.employeeId.toLowerCase().includes(search);
             const matchesStatus = !status || row.status === status;
             return matchesSearch && matchesStatus;
@@ -112,39 +51,31 @@ export function createHrAttendanceRouter(store) {
     });
     router.get('/hr/attendance/employees/:membershipId', requireAuth, requireTenant, requirePerm('attendance.view'), (request, response) => {
         const institutionId = request.appAuth.institutionId;
-        const date = typeof request.query.date === 'string' ? request.query.date.slice(0, 10) : new Date().toISOString().slice(0, 10);
+        const timeZone = getInstitutionTimeZone(store, institutionId);
+        const date = typeof request.query.date === 'string'
+            ? request.query.date.slice(0, 10)
+            : getLocalDateKey(new Date().toISOString(), timeZone);
         const profile = store.employeeAttendanceProfiles.find((item) => item.institutionId === institutionId && item.membershipId === request.params.membershipId);
         if (!profile)
             throw notFound(getRequestId(request));
-        const membership = store.memberships.find((item) => item.id === profile.membershipId);
-        const user = membership ? store.users.find((item) => item.id === membership.userId) : undefined;
-        const department = profile.departmentId ? store.departments.find((item) => item.id === profile.departmentId) : undefined;
-        const branch = store.branches.find((item) => item.id === profile.branchId);
-        const events = store.employeeClockEvents
-            .filter((event) => event.institutionId === institutionId && event.membershipId === profile.membershipId && dateKey(event.occurredAt) === date)
-            .sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt));
-        const firstClockIn = events.find((event) => event.eventType === 'CLOCK_IN');
-        const lastClockOut = [...events].reverse().find((event) => event.eventType === 'CLOCK_OUT');
-        let status = firstClockIn ? 'PRESENT' : 'ABSENT';
-        if (firstClockIn) {
-            const minute = new Date(firstClockIn.occurredAt).getUTCHours() * 60 + new Date(firstClockIn.occurredAt).getUTCMinutes();
-            const [hour, scheduleMinute] = profile.scheduleStart.split(':').map(Number);
-            if (minute > hour * 60 + scheduleMinute)
-                status = 'LATE';
-        }
-        const approvedLeave = store.attendanceCorrections.some((item) => item.institutionId === institutionId
-            && item.membershipId === profile.membershipId
-            && item.requestDate === date
-            && item.correctionType === 'STATUS'
-            && item.requestedValue === 'ON_LEAVE'
-            && item.status === 'APPROVED');
-        if (approvedLeave)
-            status = 'ON_LEAVE';
+        const summary = getStaffDaySummary(store, institutionId, profile, date);
         response.json({
             date,
-            employee: { membershipId: profile.membershipId, employeeId: profile.employeeNumber, name: user?.name ?? 'Unknown employee', department: department?.name ?? 'Unassigned', branch: branch?.name ?? 'Unassigned', schedule: `${profile.scheduleStart}-${profile.scheduleEnd}` },
-            summary: { status, firstClockIn: clockTime(firstClockIn?.occurredAt), lastClockOut: clockTime(lastClockOut?.occurredAt), durationMinutes: calculateDuration(events) },
-            events,
+            employee: {
+                membershipId: summary.membershipId,
+                employeeId: summary.employeeId,
+                name: summary.name,
+                department: summary.department,
+                branch: summary.branch,
+                schedule: summary.schedule,
+            },
+            summary: {
+                status: summary.status,
+                firstClockIn: summary.firstClockIn,
+                lastClockOut: summary.lastClockOut,
+                durationMinutes: summary.durationMinutes,
+            },
+            events: summary.events,
         });
     });
     router.get('/hr/attendance/corrections/pending', requireAuth, requireTenant, requirePerm('attendance.view'), (request, response) => {
@@ -172,6 +103,7 @@ export function createHrAttendanceRouter(store) {
             correction.decidedById = request.appAuth.userId;
             correction.decisionReason = input.reason;
             correction.decidedAt = new Date().toISOString();
+            applyApprovedCorrection(store, correction);
             recordAudit(store, {
                 institutionId,
                 actorId: request.appAuth.userId,

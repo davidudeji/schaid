@@ -830,27 +830,61 @@ model Announcement {
   @@index([institutionId, classId])
 }
 
+enum AttendanceSessionStatus {
+  OPEN
+  CLOSED
+}
+
+enum AttendanceMethod {
+  GEOLOCATION
+  MANUAL
+  CORRECTION
+}
+
+enum AttendanceSubjectType {
+  STAFF
+  STUDENT
+}
+
 model AttendanceSession {
-  id            String             @id @default(cuid())
-  institutionId String
-  classId       String
-  sessionDate   DateTime
-  recordedById  String
-  institution   Institution        @relation(fields: [institutionId], references: [id], onDelete: Cascade)
-  classOffering ClassOffering      @relation(fields: [classId], references: [id], onDelete: Cascade)
-  records       AttendanceRecord[]
-  createdAt     DateTime           @default(now())
+  id                   String                  @id @default(cuid())
+  institutionId        String
+  classId              String
+  title                String?
+  sessionDate          DateTime
+  recordedById         String
+  status               AttendanceSessionStatus @default(OPEN)
+  locationId           String?
+  radiusOverrideMeters Int?
+  opensAt              DateTime                @default(now())
+  closesAt             DateTime?
+  lateGraceMinutes     Int                     @default(15)
+  institution          Institution             @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  classOffering        ClassOffering           @relation(fields: [classId], references: [id], onDelete: Cascade)
+  location             AttendanceBranch?       @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  records              AttendanceRecord[]
+  createdAt            DateTime                @default(now())
 
   @@index([institutionId, classId, sessionDate])
+  @@index([institutionId, status])
 }
 
 model AttendanceRecord {
-  id        String            @id @default(cuid())
-  sessionId String
-  studentId String
-  status    AttendanceStatus
-  updatedAt DateTime          @updatedAt
-  session   AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  id                 String                      @id @default(cuid())
+  sessionId          String
+  studentId          String
+  status             AttendanceStatus
+  method             AttendanceMethod            @default(MANUAL)
+  checkedInAt        DateTime?
+  latitude           Float?
+  longitude          Float?
+  accuracyMeters     Float?
+  distanceMeters     Float?
+  locationId         String?
+  verificationStatus LocationVerificationStatus?
+  updatedAt          DateTime                    @updatedAt
+  session            AttendanceSession           @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  location           AttendanceBranch?           @relation(fields: [locationId], references: [id], onDelete: SetNull)
 
   @@unique([sessionId, studentId])
 }
@@ -873,12 +907,21 @@ model EmployeeAttendanceProfile {
 }
 
 model AttendanceBranch {
-  id            String                   @id @default(cuid())
-  institutionId String
-  name          String
-  code          String
-  institution   Institution              @relation(fields: [institutionId], references: [id], onDelete: Cascade)
-  profiles      EmployeeAttendanceProfile[]
+  id                 String                      @id @default(cuid())
+  institutionId      String
+  name               String
+  code               String
+  address            String?
+  latitude           Float?
+  longitude          Float?
+  radiusMeters       Int                         @default(150)
+  isDefault          Boolean                     @default(false)
+  active             Boolean                     @default(true)
+  institution        Institution                 @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  profiles           EmployeeAttendanceProfile[]
+  attendanceSessions AttendanceSession[]
+  attendanceRecords  AttendanceRecord[]
+  clockEvents        EmployeeClockEvent[]
 
   @@unique([institutionId, code])
   @@index([institutionId])
@@ -888,14 +931,19 @@ model EmployeeClockEvent {
   id                 String                    @id @default(cuid())
   institutionId      String
   membershipId       String
+  locationId         String?
   eventType          EmployeeClockEventType
   occurredAt         DateTime
   address            String?
   latitude           Float?
   longitude          Float?
+  accuracyMeters     Float?
+  distanceMeters     Float?
+  source             AttendanceMethod          @default(GEOLOCATION)
   verificationStatus LocationVerificationStatus
   institution        Institution               @relation(fields: [institutionId], references: [id], onDelete: Cascade)
   membership         Membership                @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  location           AttendanceBranch?         @relation(fields: [locationId], references: [id], onDelete: SetNull)
 
   @@index([institutionId, membershipId, occurredAt])
 }
@@ -904,6 +952,9 @@ model AttendanceCorrection {
   id              String                     @id @default(cuid())
   institutionId   String
   membershipId    String
+  subjectType     AttendanceSubjectType      @default(STAFF)
+  sessionId       String?
+  classId         String?
   requestDate     DateTime
   correctionType  AttendanceCorrectionType
   reason          String
