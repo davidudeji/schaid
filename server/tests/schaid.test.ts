@@ -143,6 +143,47 @@ test('Domain security: password strength and signed URL expiration', () => {
   assert.equal(verifyDownloadUrl('fil_1', 'inst_atu', expiresAt, signature, 'secret', now + 360_000), false);
 });
 
+test('API Acceptance: HR attendance aggregation and correction decisions', async () => {
+  const { server, api } = await startTestServer();
+  try {
+    const login = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'admin@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+    });
+    assert.equal(login.status, 200);
+    const token = login.data.accessToken as string;
+
+    const daily = await api('/hr/attendance/daily?date=2026-12-26&pageSize=20', { token });
+    assert.equal(daily.status, 200);
+    assert.equal(daily.data.items.length, 2);
+    assert.equal(new Set(daily.data.items.map((row: any) => row.membershipId)).size, 2);
+    assert.equal(daily.data.items.find((row: any) => row.employeeId === 'EMP-001').status, 'PRESENT');
+    assert.equal(daily.data.items.find((row: any) => row.employeeId === 'EMP-002').status, 'LATE');
+
+    const detail = await api('/hr/attendance/employees/mem_admin_atu?date=2026-12-26', { token });
+    assert.equal(detail.status, 200);
+    assert.equal(detail.data.events.length, 4);
+    assert.equal(detail.data.summary.durationMinutes, 514);
+
+    const pending = await api('/hr/attendance/corrections/pending', { token });
+    assert.equal(pending.status, 200);
+    assert.equal(pending.data.items.length, 1);
+
+    const approved = await api(`/hr/attendance/corrections/${pending.data.items[0].id}/approve`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ reason: 'Verified badge outage' }),
+    });
+    assert.equal(approved.status, 200);
+    assert.equal(approved.data.correction.status, 'APPROVED');
+
+    const pendingAgain = await api('/hr/attendance/corrections/pending', { token });
+    assert.equal(pendingAgain.data.items.length, 0);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
   const { server, api } = await startTestServer();
   try {

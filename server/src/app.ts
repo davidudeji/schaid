@@ -9,6 +9,7 @@ import { createAuthRouter } from './routes/auth.js';
 import { createAdminRouter } from './routes/admin.js';
 import { createLmsTeachRouter } from './routes/lmsTeach.js';
 import { createResearchRouter } from './routes/research.js';
+import { createHrAttendanceRouter } from './routes/hrAttendance.js';
 
 export function createApp(store: SchaidStore = createSeededStore()) {
   const app = express();
@@ -37,6 +38,7 @@ export function createApp(store: SchaidStore = createSeededStore()) {
   app.use('/api/v1', createAdminRouter(store));
   app.use('/api/v1', createLmsTeachRouter(store));
   app.use('/api/v1', createResearchRouter(store));
+  app.use('/api/v1', createHrAttendanceRouter(store));
 
   app.use((request, _response, next) => {
     next(notFound(request.headers['x-request-id']?.toString() || randomUUID()));

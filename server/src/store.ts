@@ -132,6 +132,11 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     'calendar.manage',
     'calendar.override',
     'teach.override',
+    'attendance.view',
+    'attendance.manage',
+    'attendance.approve',
+    'attendance.override',
+    'attendance.settings.manage',
     'research.supervisor.assign',
     'research.metadata.read',
     'file.read',
@@ -143,6 +148,9 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     'academic.manage',
     'calendar.manage',
     'teach.override',
+    'attendance.view',
+    'attendance.manage',
+    'attendance.approve',
     'file.read',
     'file.write',
   ],
@@ -152,6 +160,7 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     'calendar.availability',
     'lms.manage',
     'teach.manage',
+    'attendance.view',
     'research.create',
     'file.read',
     'file.write',
@@ -222,6 +231,44 @@ export interface SchaidStore {
   }>;
   faculties: Array<{ id: string; institutionId: string; name: string; code: string; archivedAt?: string }>;
   departments: Array<{ id: string; institutionId: string; facultyId: string; name: string; code: string; archivedAt?: string }>;
+  branches: Array<{ id: string; institutionId: string; name: string; code: string }>;
+  employeeAttendanceProfiles: Array<{
+    id: string;
+    institutionId: string;
+    membershipId: string;
+    employeeNumber: string;
+    departmentId?: string;
+    branchId: string;
+    scheduleStart: string;
+    scheduleEnd: string;
+  }>;
+  employeeClockEvents: Array<{
+    id: string;
+    institutionId: string;
+    membershipId: string;
+    eventType: 'CLOCK_IN' | 'CLOCK_OUT' | 'BREAK_START' | 'BREAK_END';
+    occurredAt: string;
+    address?: string;
+    latitude?: number;
+    longitude?: number;
+    verificationStatus: 'VERIFIED' | 'UNVERIFIED' | 'UNAVAILABLE';
+  }>;
+  attendanceCorrections: Array<{
+    id: string;
+    institutionId: string;
+    membershipId: string;
+    requestDate: string;
+    correctionType: 'CLOCK_IN' | 'CLOCK_OUT' | 'STATUS';
+    reason: string;
+    originalValue: string;
+    requestedValue: string;
+    status: 'PENDING' | 'APPROVED' | 'REJECTED';
+    requestedById: string;
+    decidedById?: string;
+    decisionReason?: string;
+    decidedAt?: string;
+    createdAt: string;
+  }>;
   programs: Array<{ id: string; institutionId: string; departmentId: string; name: string; code: string; archivedAt?: string }>;
   courses: Array<{
     id: string;
@@ -614,6 +661,24 @@ export function createSeededStore(): SchaidStore {
     departments: [
       { id: 'dept_cs', institutionId: 'inst_atu', facultyId: 'fac_sci', name: 'Computer Science', code: 'CS' },
       { id: 'dept_phys', institutionId: 'inst_atu', facultyId: 'fac_sci', name: 'Physics', code: 'PHY' },
+    ],
+    branches: [
+      { id: 'branch_main', institutionId: 'inst_atu', name: 'Main Campus', code: 'MAIN' },
+    ],
+    employeeAttendanceProfiles: [
+      { id: 'emp_admin', institutionId: 'inst_atu', membershipId: 'mem_admin_atu', employeeNumber: 'EMP-001', departmentId: 'dept_cs', branchId: 'branch_main', scheduleStart: '08:00', scheduleEnd: '17:00' },
+      { id: 'emp_lecturer', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', employeeNumber: 'EMP-002', departmentId: 'dept_cs', branchId: 'branch_main', scheduleStart: '08:00', scheduleEnd: '17:00' },
+    ],
+    employeeClockEvents: [
+      { id: 'evt_1', institutionId: 'inst_atu', membershipId: 'mem_admin_atu', eventType: 'CLOCK_IN', occurredAt: '2026-12-26T07:58:00.000Z', address: 'Main Campus, Accra', latitude: 5.6037, longitude: -0.1870, verificationStatus: 'VERIFIED' },
+      { id: 'evt_2', institutionId: 'inst_atu', membershipId: 'mem_admin_atu', eventType: 'BREAK_START', occurredAt: '2026-12-26T12:30:00.000Z', address: 'Main Campus, Accra', verificationStatus: 'VERIFIED' },
+      { id: 'evt_3', institutionId: 'inst_atu', membershipId: 'mem_admin_atu', eventType: 'BREAK_END', occurredAt: '2026-12-26T13:00:00.000Z', address: 'Main Campus, Accra', verificationStatus: 'VERIFIED' },
+      { id: 'evt_4', institutionId: 'inst_atu', membershipId: 'mem_admin_atu', eventType: 'CLOCK_OUT', occurredAt: '2026-12-26T17:02:00.000Z', address: 'Main Campus, Accra', latitude: 5.6037, longitude: -0.1870, verificationStatus: 'VERIFIED' },
+      { id: 'evt_5', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', eventType: 'CLOCK_IN', occurredAt: '2026-12-26T08:22:00.000Z', address: 'Physics Block', latitude: 5.6042, longitude: -0.1865, verificationStatus: 'UNVERIFIED' },
+      { id: 'evt_6', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', eventType: 'CLOCK_OUT', occurredAt: '2026-12-26T16:45:00.000Z', address: 'Physics Block', verificationStatus: 'UNAVAILABLE' },
+    ],
+    attendanceCorrections: [
+      { id: 'corr_1', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', requestDate: '2026-12-26', correctionType: 'CLOCK_IN', reason: 'Badge reader was unavailable', originalValue: '08:22', requestedValue: '08:10', status: 'PENDING', requestedById: 'usr_lecturer', createdAt: '2026-12-26T09:15:00.000Z' },
     ],
     programs: [
       { id: 'prog_bsc_cs', institutionId: 'inst_atu', departmentId: 'dept_cs', name: 'BSc Computer Science', code: 'BSC-CS' },

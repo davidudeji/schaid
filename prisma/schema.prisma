@@ -83,6 +83,31 @@ enum AttendanceStatus {
   EXCUSED
 }
 
+enum EmployeeClockEventType {
+  CLOCK_IN
+  CLOCK_OUT
+  BREAK_START
+  BREAK_END
+}
+
+enum LocationVerificationStatus {
+  VERIFIED
+  UNVERIFIED
+  UNAVAILABLE
+}
+
+enum AttendanceCorrectionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum AttendanceCorrectionType {
+  CLOCK_IN
+  CLOCK_OUT
+  STATUS
+}
+
 enum ScoreMarker {
   NUMERIC
   ABSENT
@@ -180,6 +205,10 @@ model Institution {
   classes               ClassOffering[]
   studentProfiles       StudentProfile[]
   staffProfiles         StaffProfile[]
+  employeeAttendanceProfiles EmployeeAttendanceProfile[]
+  attendanceBranches    AttendanceBranch[]
+  employeeClockEvents   EmployeeClockEvent[]
+  attendanceCorrections AttendanceCorrection[]
   enrollments           Enrollment[]
   calendarEvents        CalendarEvent[]
   timetableSlots        TimetableSlot[]
@@ -246,6 +275,9 @@ model Membership {
   staffProfile          StaffProfile?
   lecturerAllocations   LecturerAllocation[]
   enrollments           Enrollment[]
+  employeeAttendanceProfile EmployeeAttendanceProfile?
+  employeeClockEvents        EmployeeClockEvent[]
+  requestedAttendanceCorrections AttendanceCorrection[] @relation("CorrectionRequester")
   availabilitySlots     AvailabilitySlot[]
   projectMemberships    ProjectMember[]
   supervisorAssignments SupervisorAssignment[]
@@ -821,6 +853,73 @@ model AttendanceRecord {
   session   AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@unique([sessionId, studentId])
+}
+
+model EmployeeAttendanceProfile {
+  id             String      @id @default(cuid())
+  institutionId  String
+  membershipId   String      @unique
+  employeeNumber String
+  departmentId   String?
+  branchId       String
+  scheduleStart  String
+  scheduleEnd    String
+  institution    Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  membership     Membership  @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  branch         AttendanceBranch @relation(fields: [branchId], references: [id])
+
+  @@unique([institutionId, employeeNumber])
+  @@index([institutionId, departmentId, branchId])
+}
+
+model AttendanceBranch {
+  id            String                   @id @default(cuid())
+  institutionId String
+  name          String
+  code          String
+  institution   Institution              @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  profiles      EmployeeAttendanceProfile[]
+
+  @@unique([institutionId, code])
+  @@index([institutionId])
+}
+
+model EmployeeClockEvent {
+  id                 String                    @id @default(cuid())
+  institutionId      String
+  membershipId       String
+  eventType          EmployeeClockEventType
+  occurredAt         DateTime
+  address            String?
+  latitude           Float?
+  longitude          Float?
+  verificationStatus LocationVerificationStatus
+  institution        Institution               @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  membership         Membership                @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([institutionId, membershipId, occurredAt])
+}
+
+model AttendanceCorrection {
+  id              String                     @id @default(cuid())
+  institutionId   String
+  membershipId    String
+  requestDate     DateTime
+  correctionType  AttendanceCorrectionType
+  reason          String
+  originalValue   String
+  requestedValue  String
+  status          AttendanceCorrectionStatus  @default(PENDING)
+  requestedById   String
+  decidedById     String?
+  decisionReason  String?
+  decidedAt       DateTime?
+  createdAt       DateTime                   @default(now())
+  institution     Institution                @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  membership      Membership                 @relation("CorrectionRequester", fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([institutionId, status, requestDate])
+  @@index([membershipId, status])
 }
 
 model AssessmentComponent {

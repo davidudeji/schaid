@@ -61,6 +61,16 @@ const navSections: NavSection[] = [
     ],
   },
   {
+    title: 'Human Resources',
+    items: [
+      { to: '/app/hr/attendance', label: 'Daily attendance', icon: <ScanLine size={16} /> },
+      { to: '/app/hr/attendance/history', label: 'Attendance history', icon: <CalendarDays size={16} /> },
+      { to: '/app/hr/attendance/approvals', label: 'Attendance approvals', icon: <ClipboardCheck size={16} /> },
+      { to: '/app/hr/attendance/reports', label: 'Attendance reports', icon: <BarChart2 size={16} /> },
+      { to: '/app/hr/attendance/settings', label: 'Attendance settings', icon: <Settings size={16} /> },
+    ],
+  },
+  {
     title: 'Research',
     items: [
       { to: '/app/research', label: 'Projects & bibliography', icon: <FlaskConical size={16} /> },

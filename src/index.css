@@ -629,6 +629,8 @@ td strong { color: var(--text-primary); font-weight: 600; }
 @media (max-width: 1200px) { .grid-4 { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 900px) {
   .grid-3, .grid-4 { grid-template-columns: repeat(2, 1fr); }
+  .hr-attendance-grid { grid-template-columns: 2fr 1fr 0.8fr 0.8fr; }
+  .hr-attendance-grid > :nth-child(2) { display: none; }
 }
 @media (max-width: 640px) {
   .grid-2, .grid-3, .grid-4, .grid-auto { grid-template-columns: 1fr; }
@@ -4111,6 +4113,13 @@ td strong { color: var(--text-primary); font-weight: 600; }
 .institution-row > button { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--text-muted); }
 .institution-row > button:hover { background: var(--bg-elevated); color: var(--text-primary); }
 .status-badge { width: fit-content; display: inline-flex; align-items: center; justify-content: center; border-radius: 99px; padding: 4px 8px; font-size: 10px; font-weight: 700; text-transform: capitalize; }
+.hr-attendance-grid { grid-template-columns: 2fr 1.25fr 0.8fr 0.8fr 0.9fr; }
+.status-present { background: var(--emerald-glow); color: var(--emerald-400); gap: 4px; }
+.status-late { background: var(--amber-glow); color: var(--amber-400); gap: 4px; }
+.status-absent { background: var(--rose-glow); color: var(--rose-400); gap: 4px; }
+.status-on_leave { background: var(--violet-glow); color: var(--violet-400); gap: 4px; }
+.hr-detail-backdrop { position: fixed; inset: 0; z-index: 80; background: rgba(2, 6, 23, 0.72); display: flex; justify-content: flex-end; }
+.hr-detail-drawer { width: min(440px, calc(100vw - 24px)); height: 100%; overflow-y: auto; background: var(--bg-surface); border-left: 1px solid var(--border-medium); padding: 20px; box-shadow: var(--shadow-lg); }
 .status-active { background: var(--emerald-glow); color: var(--emerald-400); }
 .status-suspended { background: var(--rose-glow); color: var(--rose-400); }
 .status-pending { background: var(--amber-glow); color: var(--amber-400); }
@@ -4243,4 +4252,10 @@ td strong { color: var(--text-primary); font-weight: 600; }
   .audit-row time { grid-column: 1; }
   .institution-row { grid-template-columns: 1fr 40px; }
   .institution-row .status-badge { display: none; }
+  .institution-row.hr-attendance-grid { grid-template-columns: 1fr auto; }
+  .institution-row.hr-attendance-grid > span:nth-child(2),
+  .institution-row.hr-attendance-grid > span:nth-child(3),
+  .institution-row.hr-attendance-grid > span:nth-child(4) { display: none; }
+  .institution-row.hr-attendance-grid .status-badge { display: inline-flex; }
+  .hr-detail-drawer { width: calc(100vw - 12px); }
 }
