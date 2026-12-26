@@ -98,8 +98,22 @@ enum LocationVerificationStatus {
 
 enum AttendanceCorrectionStatus {
   PENDING
+  INFO_REQUESTED
   APPROVED
   REJECTED
+}
+
+enum AttendanceExceptionStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+enum AttendanceExceptionSeverity {
+  LOW
+  MEDIUM
+  HIGH
 }
 
 enum AttendanceCorrectionType {
@@ -949,28 +963,48 @@ model EmployeeClockEvent {
 }
 
 model AttendanceCorrection {
-  id              String                     @id @default(cuid())
-  institutionId   String
-  membershipId    String
-  subjectType     AttendanceSubjectType      @default(STAFF)
-  sessionId       String?
-  classId         String?
-  requestDate     DateTime
-  correctionType  AttendanceCorrectionType
-  reason          String
-  originalValue   String
-  requestedValue  String
-  status          AttendanceCorrectionStatus  @default(PENDING)
-  requestedById   String
-  decidedById     String?
-  decisionReason  String?
-  decidedAt       DateTime?
-  createdAt       DateTime                   @default(now())
-  institution     Institution                @relation(fields: [institutionId], references: [id], onDelete: Cascade)
-  membership      Membership                 @relation("CorrectionRequester", fields: [membershipId], references: [id], onDelete: Cascade)
+  id                String                     @id @default(cuid())
+  institutionId     String
+  membershipId      String
+  subjectType       AttendanceSubjectType      @default(STAFF)
+  sessionId         String?
+  classId           String?
+  attendanceEventId String?
+  attachmentRef     String?
+  requestDate       DateTime
+  correctionType    AttendanceCorrectionType
+  reason            String
+  originalValue     String
+  requestedValue    String
+  status            AttendanceCorrectionStatus  @default(PENDING)
+  requestedById     String
+  decidedById       String?
+  decisionReason    String?
+  decidedAt         DateTime?
+  createdAt         DateTime                   @default(now())
+  institution       Institution                @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  membership        Membership                 @relation("CorrectionRequester", fields: [membershipId], references: [id], onDelete: Cascade)
 
   @@index([institutionId, status, requestDate])
   @@index([membershipId, status])
+}
+
+model AttendanceException {
+  id             String                      @id @default(cuid())
+  institutionId  String
+  membershipId   String
+  date           DateTime
+  category       String
+  severity       AttendanceExceptionSeverity @default(MEDIUM)
+  status         AttendanceExceptionStatus   @default(OPEN)
+  comments       Json                        @default("[]")
+  resolvedById   String?
+  resolutionNote String?
+  resolvedAt     DateTime?
+  updatedAt      DateTime                    @updatedAt
+
+  @@unique([institutionId, membershipId, date, category])
+  @@index([institutionId, status, date])
 }
 
 model AssessmentComponent {

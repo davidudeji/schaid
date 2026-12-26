@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
+  CalendarDays,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ClipboardCheck,
   Clock3,
   Download,
   Filter,
+  LayoutDashboard,
   LocateFixed,
   MapPin,
+  MessageSquare,
   Plus,
   RefreshCw,
   Search,
   Settings,
-  ShieldCheck,
-  UserRound,
   Users,
   X,
   XCircle,
@@ -22,18 +26,25 @@ import { apiFetch, getStoredToken } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { formatDistance, type GeoLocationTarget } from '../../lib/geolocation';
 import CheckInPanel from './CheckInPanel';
+import ExceptionsPanel from './ExceptionsPanel';
+import HistoryPanel from './HistoryPanel';
 import LocationsSettingsPanel from './LocationsSettingsPanel';
+import OverviewPanel from './OverviewPanel';
+import ReportsPanel from './ReportsPanel';
 import SessionsPanel from './SessionsPanel';
-import type {
-  AdminClassOption,
-  AttendancePolicy,
-  AttendanceTab,
-  ClassSessionItem,
-  CorrectionItem,
-  MyStatusResponse,
-  OverviewResponse,
-  ReportSummaryResponse,
-  UnifiedOverviewRow,
+import {
+  formatMinutes,
+  type AdminClassOption,
+  type AttendancePolicy,
+  type AttendanceTab,
+  type ClassSessionItem,
+  type CorrectionItem,
+  type DepartmentOption,
+  type HolidayItem,
+  type MyStatusResponse,
+  type OnDemandEventsResponse,
+  type OverviewResponse,
+  type UnifiedOverviewRow,
 } from './types';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3001/api/v1';
@@ -49,15 +60,17 @@ export default function UnifiedAttendance({
 }: Props) {
   const { permissions, roleKeys } = useAuth();
   const canViewOverview = permissions.includes('attendance.view') || permissions.includes('teach.manage');
+  const canViewStaff = permissions.includes('attendance.view');
   const canManageSessions = permissions.includes('teach.manage') || permissions.includes('attendance.manage');
   const canApprove = permissions.includes('attendance.approve') || permissions.includes('teach.override');
   const canManageSettings = permissions.includes('attendance.settings.manage') || roleKeys.includes('school_admin');
   const canViewReports = permissions.includes('attendance.view') || permissions.includes('teach.manage');
 
-  const defaultTab: AttendanceTab = initialTab ?? (canViewOverview ? 'overview' : 'check-in');
-
   const todayIso = new Date().toISOString().slice(0, 10);
-  const fourteenDaysAgo = new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10);
+  const weekAgoIso = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+  const monthAgoIso = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+
+  const defaultTab: AttendanceTab = initialTab ?? (canViewOverview ? 'overview' : 'check-in');
 
   const [tab, setTab] = useState<AttendanceTab>(defaultTab);
   const [date, setDate] = useState(todayIso);
@@ -66,6 +79,8 @@ export default function UnifiedAttendance({
   const [statusFilter, setStatusFilter] = useState('');
   const [verificationFilter, setVerificationFilter] = useState('');
   const [locationFilter, setLocationFilter] = useState('');
+  const [departmentFilter, setDepartmentFilter] = useState('');
+  const [sort, setSort] = useState('name');
   const [page, setPage] = useState(1);
 
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
@@ -73,19 +88,26 @@ export default function UnifiedAttendance({
   const [sessions, setSessions] = useState<ClassSessionItem[]>([]);
   const [classes, setClasses] = useState<AdminClassOption[]>([]);
   const [locations, setLocations] = useState<GeoLocationTarget[]>([]);
+  const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+  const [holidays, setHolidays] = useState<HolidayItem[]>([]);
   const [policy, setPolicy] = useState<AttendancePolicy | null>(null);
   const [corrections, setCorrections] = useState<CorrectionItem[]>([]);
-  const [reportFrom, setReportFrom] = useState(fourteenDaysAgo);
-  const [reportTo, setReportTo] = useState(todayIso);
-  const [report, setReport] = useState<ReportSummaryResponse | null>(null);
 
+  // On-demand row expansion cache (avoids N+1 initial payloads)
+  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
+  const [eventsCache, setEventsCache] = useState<Record<string, OnDemandEventsResponse>>({});
+  const [loadingEventsId, setLoadingEventsId] = useState<string | null>(null);
   const [selected, setSelected] = useState<UnifiedOverviewRow | null>(null);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  // Inline decision modal (replaces window.prompt)
-  const [decisionTarget, setDecisionTarget] = useState<{ item: CorrectionItem; decision: 'approve' | 'reject' } | null>(null);
+  // Decision modal (Approve / Reject / Request Info)
+  const [decisionTarget, setDecisionTarget] = useState<{
+    item: CorrectionItem;
+    action: 'APPROVE' | 'REJECT' | 'REQUEST_INFO';
+  } | null>(null);
   const [decisionReason, setDecisionReason] = useState('');
 
   // Submit correction / excuse modal
@@ -100,6 +122,7 @@ export default function UnifiedAttendance({
   const [reqValue, setReqValue] = useState(
     roleKeys.includes('student') && !roleKeys.includes('lecturer') && !roleKeys.includes('school_admin') ? 'EXCUSED' : '',
   );
+  const [reqAttachment, setReqAttachment] = useState('');
   const [reqReason, setReqReason] = useState('');
 
   useEffect(() => {
@@ -110,14 +133,17 @@ export default function UnifiedAttendance({
     setScope(initialScope);
   }, [initialScope]);
 
-  const loadLocationsAndSettings = useCallback(async () => {
+  const loadMeta = useCallback(async () => {
     try {
-      const [locRes, setRes] = await Promise.all([
+      const [locRes, setRes, holRes] = await Promise.all([
         apiFetch<{ items: GeoLocationTarget[] }>('/attendance/locations?includeInactive=true'),
-        apiFetch<{ policy: AttendancePolicy }>('/attendance/settings'),
+        apiFetch<{ policy: AttendancePolicy; departments: DepartmentOption[] }>('/attendance/settings'),
+        apiFetch<{ items: HolidayItem[] }>('/attendance/holidays'),
       ]);
       setLocations(locRes.items);
       setPolicy(setRes.policy);
+      setDepartments(setRes.departments ?? []);
+      setHolidays(holRes.items);
     } catch {
       // ignore if user lacks tenant context yet
     }
@@ -131,6 +157,7 @@ export default function UnifiedAttendance({
       const params = new URLSearchParams({
         date,
         subjectType: scope,
+        sort,
         page: String(page),
         pageSize: '20',
       });
@@ -138,13 +165,14 @@ export default function UnifiedAttendance({
       if (statusFilter) params.set('status', statusFilter);
       if (verificationFilter) params.set('verificationStatus', verificationFilter);
       if (locationFilter) params.set('locationId', locationFilter);
+      if (departmentFilter) params.set('departmentId', departmentFilter);
       setOverview(await apiFetch<OverviewResponse>(`/attendance/overview?${params}`));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load unified attendance overview.');
+      setError(err instanceof Error ? err.message : 'Unable to load attendance.');
     } finally {
       setLoading(false);
     }
-  }, [canViewOverview, date, scope, page, search, statusFilter, verificationFilter, locationFilter]);
+  }, [canViewOverview, date, scope, sort, page, search, statusFilter, verificationFilter, locationFilter, departmentFilter]);
 
   const loadMyStatus = useCallback(async () => {
     setLoading(true);
@@ -152,7 +180,7 @@ export default function UnifiedAttendance({
     try {
       setMyStatus(await apiFetch<MyStatusResponse>('/attendance/my-status'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load your check-in status.');
+      setError(err instanceof Error ? err.message : 'Unable to load check-in status.');
     } finally {
       setLoading(false);
     }
@@ -171,7 +199,7 @@ export default function UnifiedAttendance({
       setSessions(sessionRes.items);
       setClasses(classRes.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load class attendance sessions.');
+      setError(err instanceof Error ? err.message : 'Unable to load class sessions.');
     } finally {
       setLoading(false);
     }
@@ -190,52 +218,79 @@ export default function UnifiedAttendance({
     }
   }, []);
 
-  const loadReport = useCallback(async () => {
-    if (!canViewReports) return;
-    setLoading(true);
-    setError('');
-    try {
-      const params = new URLSearchParams({ from: reportFrom, to: reportTo });
-      setReport(await apiFetch<ReportSummaryResponse>(`/attendance/reports/summary?${params}`));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load report summary.');
-    } finally {
-      setLoading(false);
-    }
-  }, [canViewReports, reportFrom, reportTo]);
+  useEffect(() => {
+    void loadMeta();
+  }, [loadMeta]);
 
   useEffect(() => {
-    void loadLocationsAndSettings();
-  }, [loadLocationsAndSettings]);
-
-  useEffect(() => {
-    if (tab === 'overview') void loadOverview();
+    if (tab === 'overview' || tab === 'daily' || tab === 'history') void loadOverview();
     else if (tab === 'check-in') void loadMyStatus();
     else if (tab === 'sessions') void loadSessions();
     else if (tab === 'approvals') {
       void loadCorrections();
       void loadSessions();
-    } else if (tab === 'reports') void loadReport();
-    else if (tab === 'locations') void loadLocationsAndSettings();
-  }, [tab, loadOverview, loadMyStatus, loadSessions, loadCorrections, loadReport, loadLocationsAndSettings]);
+    } else if (tab === 'locations') void loadMeta();
+  }, [tab, loadOverview, loadMyStatus, loadSessions, loadCorrections, loadMeta]);
+
+  async function fetchRowEvents(row: UnifiedOverviewRow) {
+    const cacheKey = `${row.id}:${date}`;
+    if (eventsCache[cacheKey]) return eventsCache[cacheKey];
+    setLoadingEventsId(row.id);
+    try {
+      const params = new URLSearchParams({ date, subjectType: row.subjectType });
+      if (row.sessionId) params.set('sessionId', row.sessionId);
+      const data = await apiFetch<OnDemandEventsResponse>(`/attendance/events/${row.membershipId}?${params}`);
+      setEventsCache((prev) => ({ ...prev, [cacheKey]: data }));
+      return data;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load attendance event history.');
+      return null;
+    } finally {
+      setLoadingEventsId(null);
+    }
+  }
+
+  async function toggleExpand(row: UnifiedOverviewRow) {
+    if (expandedRowId === row.id) {
+      setExpandedRowId(null);
+      return;
+    }
+    setExpandedRowId(row.id);
+    await fetchRowEvents(row);
+  }
+
+  async function openDrawer(row: UnifiedOverviewRow) {
+    setSelected(row);
+    await fetchRowEvents(row);
+  }
 
   async function submitDecision(e: React.FormEvent) {
     e.preventDefault();
     if (!decisionTarget) return;
-    if (decisionTarget.decision === 'reject' && !decisionReason.trim()) {
-      setError('A reason is required to reject a correction.');
+    if ((decisionTarget.action === 'REJECT' || decisionTarget.action === 'REQUEST_INFO') && !decisionReason.trim()) {
+      setError('A reason or clarification prompt is required.');
       return;
     }
     setError('');
     setSuccess('');
     try {
-      await apiFetch(`/attendance/corrections/${decisionTarget.item.id}/${decisionTarget.decision}`, {
-        method: 'POST',
-        body: JSON.stringify({ reason: decisionReason.trim() || undefined }),
+      await apiFetch(`/attendance/corrections/${decisionTarget.item.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          action: decisionTarget.action,
+          reason: decisionReason.trim() || undefined,
+        }),
       });
-      setSuccess(`Correction ${decisionTarget.decision === 'approve' ? 'approved and applied' : 'rejected'}.`);
+      const verb =
+        decisionTarget.action === 'APPROVE'
+          ? 'approved (original event preserved immutably)'
+          : decisionTarget.action === 'REJECT'
+            ? 'rejected'
+            : 'returned for additional information';
+      setSuccess(`Correction ${verb}.`);
       setDecisionTarget(null);
       setDecisionReason('');
+      setEventsCache({});
       await Promise.all([loadCorrections(), loadOverview()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to process correction.');
@@ -252,6 +307,7 @@ export default function UnifiedAttendance({
         body: JSON.stringify({
           subjectType: reqSubjectType,
           sessionId: reqSubjectType === 'STUDENT' && reqSessionId ? reqSessionId : undefined,
+          attachmentRef: reqAttachment.trim() || undefined,
           requestDate: reqDate,
           correctionType: reqSubjectType === 'STUDENT' ? 'STATUS' : reqType,
           originalValue: reqOriginal.trim() || '—',
@@ -262,7 +318,8 @@ export default function UnifiedAttendance({
       setSuccess('Attendance correction / excuse request submitted.');
       setShowRequestModal(false);
       setReqOriginal('');
-      setReqValue('');
+      setReqValue(reqSubjectType === 'STUDENT' ? 'EXCUSED' : '');
+      setReqAttachment('');
       setReqReason('');
       await loadCorrections();
     } catch (err) {
@@ -270,15 +327,13 @@ export default function UnifiedAttendance({
     }
   }
 
-  async function downloadCsv() {
+  async function quickExportCsv() {
     setError('');
     try {
       const token = getStoredToken();
       const res = await fetch(
         `${API_BASE}/attendance/reports/export.csv?date=${encodeURIComponent(date)}&subjectType=${encodeURIComponent(scope)}`,
-        {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        },
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} },
       );
       if (!res.ok) throw new Error('Unable to export CSV report.');
       const blob = await res.blob();
@@ -295,26 +350,43 @@ export default function UnifiedAttendance({
   }
 
   const tabs: Array<{ id: AttendanceTab; label: string; icon: React.ReactNode; show: boolean }> = [
-    { id: 'overview', label: 'Overview', icon: <Users size={14} />, show: canViewOverview },
+    { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={14} />, show: canViewOverview },
+    { id: 'daily', label: 'Daily attendance', icon: <Users size={14} />, show: canViewOverview },
+    { id: 'history', label: 'History', icon: <CalendarDays size={14} />, show: canViewStaff },
     { id: 'check-in', label: 'Geo check-in', icon: <LocateFixed size={14} />, show: true },
     { id: 'sessions', label: 'Class sessions', icon: <ClipboardCheck size={14} />, show: canManageSessions || roleKeys.includes('student') },
-    { id: 'approvals', label: 'Approvals & excuses', icon: <CheckCircle2 size={14} />, show: true },
+    { id: 'exceptions', label: 'Exceptions', icon: <AlertTriangle size={14} />, show: canViewStaff },
+    { id: 'approvals', label: 'Corrections', icon: <CheckCircle2 size={14} />, show: true },
     { id: 'reports', label: 'Reports', icon: <BarChart3 size={14} />, show: canViewReports },
-    { id: 'locations', label: 'Locations & policy', icon: <Settings size={14} />, show: canManageSettings || canViewOverview },
+    { id: 'locations', label: 'Settings', icon: <Settings size={14} />, show: canManageSettings || canViewOverview },
   ];
 
+  const activeFilters = [
+    scope !== 'all' ? `Scope: ${scope}` : '',
+    departmentFilter ? `Dept: ${departments.find((d) => d.id === departmentFilter)?.name ?? departmentFilter}` : '',
+    statusFilter ? `Status: ${statusFilter.replace(/_/g, ' ')}` : '',
+    verificationFilter ? `Geo: ${verificationFilter}` : '',
+    locationFilter ? `Zone: ${locations.find((l) => l.id === locationFilter)?.name ?? locationFilter}` : '',
+    search ? `Search: "${search}"` : '',
+  ].filter(Boolean);
+
+  const staffOptions = (overview?.items ?? [])
+    .filter((r) => r.subjectType === 'STAFF')
+    .map((r) => ({ membershipId: r.membershipId, identifier: r.identifier, name: r.name }));
+
   const activeLocationCount = locations.filter((l) => l.active).length;
+  const selectedEvents = selected ? eventsCache[`${selected.id}:${date}`] : undefined;
 
   return (
     <main className="foundation-page">
       <header className="foundation-header">
         <div>
-          <p>Unified Attendance · Staff &amp; Students · {activeLocationCount} active admin location{activeLocationCount === 1 ? '' : 's'}</p>
+          <p>People &amp; Academic Operations · Attendance Management · {activeLocationCount} active geofence zone{activeLocationCount === 1 ? '' : 's'}</p>
           <h1>Attendance Workspace</h1>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {canViewReports && (
-            <button type="button" className="foundation-secondary" onClick={() => void downloadCsv()}>
+            <button type="button" className="foundation-secondary" onClick={() => void quickExportCsv()}>
               <Download size={14} /> Export CSV
             </button>
           )}
@@ -354,207 +426,260 @@ export default function UnifiedAttendance({
         </div>
       )}
 
-      {/* TAB 1: UNIFIED OVERVIEW */}
+      {/* TAB 1: OVERVIEW (KPIs + Distribution + Trend + Dept Comparison) */}
       {tab === 'overview' && (
-        <>
-          {overview && (
-            <section className="overview-metrics" aria-label="Unified attendance summary">
-              {[
-                ['Present', overview.kpis.present, `Staff ${overview.staffKpis.present} · Students ${overview.studentKpis.present}`, <CheckCircle2 size={16} />],
-                ['Late', overview.kpis.late, `Staff ${overview.staffKpis.late} · Students ${overview.studentKpis.late}`, <Clock3 size={16} />],
-                ['Absent', overview.kpis.absent, `Staff ${overview.staffKpis.absent} · Students ${overview.studentKpis.absent}`, <XCircle size={16} />],
-                ['Geo-verified', overview.kpis.geoVerified, `${overview.kpis.geoUnverified} outside radius`, <ShieldCheck size={16} />],
-                ['Pending corrections', overview.kpis.pendingCorrections, 'Staff & student requests', <UserRound size={16} />],
-              ].map(([label, value, detail, icon]) => (
-                <article className="overview-metric" key={String(label)}>
-                  <div className="overview-metric-heading">
-                    <span>{String(label)}</span>
-                    <span className="overview-metric-icon">{icon}</span>
-                  </div>
-                  <strong className="overview-metric-value">{String(value)}</strong>
-                  <div className="overview-metric-detail"><span>{String(detail)}</span></div>
-                </article>
+        <div style={{ display: 'grid', gap: 16 }}>
+          <div className="foundation-panel" style={{ padding: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div className="attendance-scope-toggle" role="tablist" aria-label="Attendance scope">
+              {([['all', 'All'], ['staff', 'Staff'], ['student', 'Students']] as const).map(([v, l]) => (
+                <button key={v} type="button" className={scope === v ? 'active' : ''} onClick={() => { setScope(v); setPage(1); }}>{l}</button>
               ))}
-            </section>
-          )}
-
-          <section className="foundation-panel" style={{ marginTop: 16, overflow: 'hidden' }}>
-            <div className="foundation-toolbar" style={{ display: 'flex', gap: 8, padding: 12, flexWrap: 'wrap' }}>
-              <div className="attendance-scope-toggle" role="tablist" aria-label="Attendance audience filter">
-                {([
-                  ['all', 'All'],
-                  ['staff', 'Staff'],
-                  ['student', 'Students'],
-                ] as const).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={scope === value ? 'active' : ''}
-                    onClick={() => {
-                      setScope(value);
-                      setPage(1);
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 200, flex: 1 }}>
-                <Search size={15} />
-                <input
-                  className="foundation-input"
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setPage(1);
-                  }}
-                  placeholder="Search name, ID, or course"
-                />
-              </label>
-              <input
-                className="foundation-input"
-                type="date"
-                value={date}
-                onChange={(e) => {
-                  setDate(e.target.value);
-                  setPage(1);
-                }}
-                aria-label="Attendance date"
-              />
-              <select
-                className="foundation-input"
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value);
-                  setPage(1);
-                }}
-                aria-label="Status filter"
-              >
-                <option value="">All statuses</option>
-                <option value="PRESENT">Present</option>
-                <option value="LATE">Late</option>
-                <option value="ABSENT">Absent</option>
-                <option value="ON_LEAVE">On leave</option>
-                <option value="EXCUSED">Excused</option>
-              </select>
-              <select
-                className="foundation-input"
-                value={verificationFilter}
-                onChange={(e) => {
-                  setVerificationFilter(e.target.value);
-                  setPage(1);
-                }}
-                aria-label="Geolocation verification filter"
-              >
-                <option value="">All locations</option>
-                <option value="VERIFIED">Verified</option>
-                <option value="UNVERIFIED">Outside radius</option>
-                <option value="UNAVAILABLE">Unavailable</option>
-              </select>
-              <select
-                className="foundation-input"
-                value={locationFilter}
-                onChange={(e) => {
-                  setLocationFilter(e.target.value);
-                  setPage(1);
-                }}
-                aria-label="Campus location filter"
-              >
-                <option value="">All admin zones</option>
-                {locations.map((loc) => (
-                  <option key={loc.id} value={loc.id}>{loc.name}</option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="foundation-secondary"
-                onClick={() => {
-                  setSearch('');
-                  setStatusFilter('');
-                  setVerificationFilter('');
-                  setLocationFilter('');
-                  setScope('all');
-                  setPage(1);
-                }}
-              >
-                <RefreshCw size={14} /> Reset
-              </button>
-              <button type="button" className="foundation-secondary" onClick={() => void loadOverview()} disabled={loading}>
-                <Filter size={14} /> Refresh
-              </button>
             </div>
-
-            {loading ? (
-              <div style={{ padding: 24 }}>Loading unified attendance…</div>
-            ) : (
-              <>
-                <div className="institution-table-head attendance-unified-grid">
-                  <span>Member</span>
-                  <span>Role / Group</span>
-                  <span>Check-in</span>
-                  <span>Geolocation</span>
-                  <span>Status</span>
-                </div>
-                {overview?.items.map((row) => (
-                  <article
-                    className="institution-row attendance-unified-grid"
-                    key={row.id}
-                    onClick={() => setSelected(row)}
-                    style={{ cursor: 'pointer' }}
-                  >
-                    <div className="institution-name">
-                      <span>{row.name.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase()}</span>
-                      <div>
-                        <strong>{row.name}</strong>
-                        <small>{row.identifier} · {row.locationName}</small>
-                      </div>
-                    </div>
-                    <div>
-                      <span className={`status-badge ${row.subjectType === 'STAFF' ? 'attendance-type-staff' : 'attendance-type-student'}`}>
-                        {row.subjectType}
-                      </span>
-                      <small style={{ display: 'block', color: 'var(--text-muted)', marginTop: 3 }}>{row.group}</small>
-                    </div>
-                    <span>
-                      {row.checkInTime ?? '—'}
-                      {row.checkOutTime ? ` → ${row.checkOutTime}` : ''}
-                    </span>
-                    <div>
-                      <span className={`status-badge attendance-ver-${row.verificationStatus.toLowerCase()}`}>
-                        <MapPin size={11} />
-                        {row.verificationStatus}
-                      </span>
-                      {row.distanceMeters !== null && (
-                        <small style={{ display: 'block', color: 'var(--text-muted)', marginTop: 3 }}>
-                          {formatDistance(row.distanceMeters)} away
-                        </small>
-                      )}
-                    </div>
-                    <span className={`status-badge status-${row.status.toLowerCase()}`}>
-                      {row.status === 'PRESENT' ? <CheckCircle2 size={12} /> : row.status === 'ABSENT' ? <XCircle size={12} /> : <Clock3 size={12} />}
-                      {row.status.replace('_', ' ')}
-                    </span>
-                  </article>
-                ))}
-                {!loading && overview?.items.length === 0 && (
-                  <div className="attendance-empty">No staff or student attendance records match these filters for {date}.</div>
-                )}
-                {overview && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 12 }}>
-                    <span className="attendance-muted">{overview.pagination.total} records</span>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button className="foundation-secondary" type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</button>
-                      <button className="foundation-secondary" type="button" disabled={page >= overview.pagination.totalPages} onClick={() => setPage((p) => p + 1)}>Next</button>
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </section>
-        </>
+            <input className="foundation-input" type="date" value={date} onChange={(e) => { setDate(e.target.value); setPage(1); setEventsCache({}); }} aria-label="Overview date" />
+            <select className="foundation-input" value={departmentFilter} onChange={(e) => { setDepartmentFilter(e.target.value); setPage(1); }} aria-label="Department filter">
+              <option value="">All departments</option>
+              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+            <button type="button" className="foundation-secondary" onClick={() => void loadOverview()} disabled={loading}>
+              <RefreshCw size={14} /> Refresh
+            </button>
+          </div>
+          <OverviewPanel
+            overview={overview}
+            loading={loading}
+            onFilterDaily={(filter) => {
+              setStatusFilter(filter);
+              setPage(1);
+              setTab('daily');
+            }}
+          />
+        </div>
       )}
 
-      {/* TAB 2: SELF-SERVICE GEO CHECK-IN */}
+      {/* TAB 2: EMPLOYEE-CENTRIC DAILY ATTENDANCE (1 row per member per date + expandable history) */}
+      {tab === 'daily' && (
+        <section className="foundation-panel" style={{ overflow: 'hidden' }}>
+          <div className="foundation-toolbar" style={{ display: 'flex', gap: 8, padding: 12, flexWrap: 'wrap' }}>
+            <div className="attendance-scope-toggle" role="tablist" aria-label="Attendance audience filter">
+              {([['all', 'All'], ['staff', 'Staff'], ['student', 'Students']] as const).map(([value, label]) => (
+                <button key={value} type="button" className={scope === value ? 'active' : ''} onClick={() => { setScope(value); setPage(1); }}>{label}</button>
+              ))}
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 190, flex: 1 }}>
+              <Search size={15} />
+              <input className="foundation-input" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search name, ID, or course" />
+            </label>
+            <input className="foundation-input" type="date" value={date} onChange={(e) => { setDate(e.target.value); setPage(1); setEventsCache({}); setExpandedRowId(null); }} aria-label="Attendance date" />
+            <select className="foundation-input" value={departmentFilter} onChange={(e) => { setDepartmentFilter(e.target.value); setPage(1); }} aria-label="Department">
+              <option value="">All departments</option>
+              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+            <select className="foundation-input" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} aria-label="Status filter">
+              <option value="">All statuses</option>
+              <option value="PRESENT">Present</option>
+              <option value="LATE">Late</option>
+              <option value="ABSENT">Absent</option>
+              <option value="EARLY_DEPARTURE">Early departure</option>
+              <option value="HALF_DAY">Half day</option>
+              <option value="INCOMPLETE">Incomplete</option>
+              <option value="ON_LEAVE">On leave</option>
+              <option value="EXCUSED">Excused</option>
+              <option value="HOLIDAY">Holiday</option>
+              <option value="REST_DAY">Rest day</option>
+              <option value="IN_PROGRESS">In progress</option>
+            </select>
+            <select className="foundation-input" value={verificationFilter} onChange={(e) => { setVerificationFilter(e.target.value); setPage(1); }} aria-label="Geolocation verification">
+              <option value="">All geo states</option>
+              <option value="VERIFIED">Verified</option>
+              <option value="UNVERIFIED">Outside radius</option>
+              <option value="UNAVAILABLE">Unavailable</option>
+            </select>
+            <select className="foundation-input" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">
+              <option value="name">Sort: Name (A-Z)</option>
+              <option value="name_desc">Sort: Name (Z-A)</option>
+              <option value="identifier">Sort: ID / Course</option>
+              <option value="duration">Sort: Work duration</option>
+              <option value="late">Sort: Late duration</option>
+              <option value="status">Sort: Status</option>
+            </select>
+            <button
+              type="button"
+              className="foundation-secondary"
+              onClick={() => {
+                setSearch('');
+                setStatusFilter('');
+                setVerificationFilter('');
+                setLocationFilter('');
+                setDepartmentFilter('');
+                setScope('all');
+                setSort('name');
+                setPage(1);
+              }}
+            >
+              <RefreshCw size={14} /> Reset
+            </button>
+            <button type="button" className="foundation-secondary" onClick={() => void loadOverview()} disabled={loading}>
+              <Filter size={14} /> Refresh
+            </button>
+          </div>
+
+          {activeFilters.length > 0 && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', padding: '0 12px 10px' }}>
+              {activeFilters.map((f) => (
+                <span key={f} className="status-badge attendance-type-student">{f}</span>
+              ))}
+            </div>
+          )}
+
+          {loading ? (
+            <div style={{ padding: 24 }}>Loading daily summaries…</div>
+          ) : (
+            <>
+              <div className="institution-table-head attendance-daily-grid">
+                <span>Member</span>
+                <span>In / Out</span>
+                <span>Work / Break</span>
+                <span>Late</span>
+                <span>Geo</span>
+                <span>Status &amp; flags</span>
+                <span>Actions</span>
+              </div>
+              {overview?.items.map((row) => {
+                const isExpanded = expandedRowId === row.id;
+                const rowData = eventsCache[`${row.id}:${date}`];
+                return (
+                  <div key={row.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                    <article className="institution-row attendance-daily-grid" style={{ borderBottom: 0 }}>
+                      <div className="institution-name">
+                        <button
+                          type="button"
+                          className="attendance-expand-btn"
+                          aria-expanded={isExpanded}
+                          aria-label={`${isExpanded ? 'Collapse' : 'Expand'} attendance events for ${row.name}`}
+                          onClick={() => void toggleExpand(row)}
+                        >
+                          {isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                        </button>
+                        <span>{row.name.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase()}</span>
+                        <div>
+                          <strong>{row.name}</strong>
+                          <small>{row.identifier} · {row.group} · {row.subjectType}</small>
+                        </div>
+                      </div>
+                      <span>
+                        {row.checkInTime ?? '—'} → {row.checkOutTime ?? '—'}
+                      </span>
+                      <span>
+                        {formatMinutes(row.workDurationMinutes)}
+                        <small style={{ display: 'block', color: 'var(--text-muted)' }}>
+                          Break: {formatMinutes(row.breakDurationMinutes)}
+                        </small>
+                      </span>
+                      <span>
+                        {row.lateDurationMinutes > 0 ? `${row.lateDurationMinutes}m` : '—'}
+                      </span>
+                      <div>
+                        <span className={`status-badge attendance-ver-${row.verificationStatus.toLowerCase()}`}>
+                          <MapPin size={11} />
+                          {row.verificationStatus}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                        <span className={`status-badge status-${row.primaryStatus.toLowerCase()}`}>
+                          {row.primaryStatus.replace(/_/g, ' ')}
+                        </span>
+                        {row.flags.filter((f) => f !== row.primaryStatus).slice(0, 2).map((flag) => (
+                          <span key={flag} className="status-badge attendance-flag-pill">
+                            {flag.replace(/_/g, ' ')}
+                          </span>
+                        ))}
+                      </div>
+                      <div>
+                        <button
+                          type="button"
+                          className="foundation-secondary"
+                          style={{ height: 30, fontSize: 11, padding: '0 8px' }}
+                          onClick={() => void openDrawer(row)}
+                        >
+                          Details ({row.eventCount})
+                        </button>
+                      </div>
+                    </article>
+
+                    {/* Lazy-loaded expandable transaction history */}
+                    {isExpanded && (
+                      <div className="attendance-expanded-panel">
+                        {loadingEventsId === row.id && !rowData ? (
+                          <div className="attendance-muted">Loading attendance events…</div>
+                        ) : rowData && rowData.events.length > 0 ? (
+                          <div style={{ display: 'grid', gap: 8 }}>
+                            <div className="attendance-muted" style={{ fontWeight: 700, fontSize: 11, textTransform: 'uppercase' }}>
+                              Underlying Events ({rowData.events.length}) · Original timestamps preserved immutably
+                            </div>
+                            <div className="attendance-events-grid">
+                              {rowData.events.map((ev) => (
+                                <div className="attendance-timeline-item" key={ev.id}>
+                                  <div>
+                                    <strong>
+                                      {ev.eventType.replace(/_/g, ' ')}{' '}
+                                      {ev.isCorrected && <span className="status-badge status-excused">Corrected</span>}
+                                      {ev.isDuplicate && <span className="status-badge status-late">Duplicate</span>}
+                                    </strong>
+                                    <small>
+                                      {ev.locationName ?? ev.address ?? 'Unassigned'}
+                                      {ev.source ? ` · ${ev.source}` : ''}
+                                      {ev.originalOccurredAt ? ` · Orig ${new Date(ev.originalOccurredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
+                                    </small>
+                                  </div>
+                                  <div style={{ textAlign: 'right' }}>
+                                    <strong>{new Date(ev.occurredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</strong>
+                                    <div style={{ marginTop: 2 }}>
+                                      <span className={`status-badge attendance-ver-${ev.verificationStatus.toLowerCase()}`}>
+                                        {ev.verificationStatus}
+                                        {ev.distanceMeters !== undefined ? ` · ${formatDistance(ev.distanceMeters)}` : ''}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="attendance-muted">No individual clock events recorded for this date.</div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {!loading && overview?.items.length === 0 && (
+                <div className="attendance-empty">No attendance records match the selected filters for {date}.</div>
+              )}
+              {overview && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 12 }}>
+                  <span className="attendance-muted">{overview.pagination.total} unique member{overview.pagination.total === 1 ? '' : 's'}</span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button className="foundation-secondary" type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</button>
+                    <button className="foundation-secondary" type="button" disabled={page >= overview.pagination.totalPages} onClick={() => setPage((p) => p + 1)}>Next</button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      {/* TAB 3: HISTORICAL SEARCH */}
+      {tab === 'history' && (
+        <HistoryPanel
+          employees={staffOptions}
+          defaultFrom={weekAgoIso}
+          defaultTo={todayIso}
+          onError={setError}
+        />
+      )}
+
+      {/* TAB 4: SELF-SERVICE GEO CHECK-IN */}
       {tab === 'check-in' && (
         <CheckInPanel
           statusData={myStatus}
@@ -565,7 +690,7 @@ export default function UnifiedAttendance({
         />
       )}
 
-      {/* TAB 3: STUDENT CLASS SESSIONS */}
+      {/* TAB 5: CLASS SESSIONS */}
       {tab === 'sessions' && (
         <SessionsPanel
           sessions={sessions}
@@ -579,13 +704,24 @@ export default function UnifiedAttendance({
         />
       )}
 
-      {/* TAB 4: UNIFIED APPROVALS & EXCUSES */}
+      {/* TAB 6: EXCEPTIONS MANAGEMENT */}
+      {tab === 'exceptions' && (
+        <ExceptionsPanel
+          defaultFrom={weekAgoIso}
+          defaultTo={todayIso}
+          canResolve={canApprove}
+          onError={setError}
+          onSuccess={setSuccess}
+        />
+      )}
+
+      {/* TAB 7: CORRECTIONS & EXCUSES */}
       {tab === 'approvals' && (
         <section className="foundation-panel" style={{ overflow: 'hidden' }}>
           <div className="overview-panel-heading">
             <div>
-              <p className="overview-eyebrow">Workflow</p>
-              <h2>Corrections &amp; Excuse Requests</h2>
+              <p className="overview-eyebrow">Auditable Workflow</p>
+              <h2>Correction &amp; Excuse Requests</h2>
             </div>
             <button type="button" className="foundation-primary" onClick={() => setShowRequestModal(true)}>
               <Plus size={14} /> New request
@@ -594,8 +730,8 @@ export default function UnifiedAttendance({
           <div className="institution-table-head attendance-corr-grid">
             <span>Member</span>
             <span>Type &amp; Date</span>
-            <span>Change</span>
-            <span>Reason</span>
+            <span>Original → Proposed</span>
+            <span>Reason / Reviewer</span>
             <span>Status / Actions</span>
           </div>
           {corrections.map((item) => (
@@ -611,37 +747,32 @@ export default function UnifiedAttendance({
                 <strong>{item.correctionType.replace('_', ' ')}</strong>
                 <small style={{ display: 'block', color: 'var(--text-muted)' }}>{item.requestDate}</small>
               </div>
-              <span>{item.originalValue} → {item.requestedValue}</span>
-              <span className="attendance-muted">{item.reason}</span>
+              <span>{item.originalValue} → <strong>{item.requestedValue}</strong></span>
+              <div className="attendance-muted">
+                <div>{item.reason}</div>
+                {item.attachmentRef && <small>Attachment: {item.attachmentRef}</small>}
+                {item.reviewerName && (
+                  <small style={{ display: 'block', marginTop: 2 }}>
+                    Reviewed by {item.reviewerName}{item.decisionReason ? ` — "${item.decisionReason}"` : ''}
+                  </small>
+                )}
+              </div>
               <div>
-                {item.status === 'PENDING' && canApprove ? (
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="foundation-primary"
-                      style={{ height: 30, fontSize: 11, padding: '0 8px' }}
-                      onClick={() => {
-                        setDecisionTarget({ item, decision: 'approve' });
-                        setDecisionReason('');
-                      }}
-                    >
-                      <CheckCircle2 size={12} /> Approve
+                {(item.status === 'PENDING' || item.status === 'INFO_REQUESTED') && canApprove ? (
+                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                    <button type="button" className="foundation-primary" style={{ height: 28, fontSize: 11, padding: '0 8px' }} onClick={() => { setDecisionTarget({ item, action: 'APPROVE' }); setDecisionReason(''); }}>
+                      <CheckCircle2 size={11} /> Approve
                     </button>
-                    <button
-                      type="button"
-                      className="foundation-secondary"
-                      style={{ height: 30, fontSize: 11, padding: '0 8px' }}
-                      onClick={() => {
-                        setDecisionTarget({ item, decision: 'reject' });
-                        setDecisionReason('');
-                      }}
-                    >
-                      <X size={12} /> Reject
+                    <button type="button" className="foundation-secondary" style={{ height: 28, fontSize: 11, padding: '0 8px' }} onClick={() => { setDecisionTarget({ item, action: 'REQUEST_INFO' }); setDecisionReason(''); }}>
+                      <MessageSquare size={11} /> Info
+                    </button>
+                    <button type="button" className="foundation-secondary" style={{ height: 28, fontSize: 11, padding: '0 8px' }} onClick={() => { setDecisionTarget({ item, action: 'REJECT' }); setDecisionReason(''); }}>
+                      <X size={11} /> Reject
                     </button>
                   </div>
                 ) : (
                   <span className={`status-badge status-${item.status === 'APPROVED' ? 'present' : item.status === 'REJECTED' ? 'absent' : 'late'}`}>
-                    {item.status}
+                    {item.status.replace('_', ' ')}
                   </span>
                 )}
               </div>
@@ -653,85 +784,25 @@ export default function UnifiedAttendance({
         </section>
       )}
 
-      {/* TAB 5: REPORTS */}
+      {/* TAB 8: ALL 10 REPORTS */}
       {tab === 'reports' && (
-        <div style={{ display: 'grid', gap: 16 }}>
-          <section className="foundation-panel" style={{ padding: 14, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <label className="attendance-field" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <span>From</span>
-              <input className="foundation-input" type="date" value={reportFrom} onChange={(e) => setReportFrom(e.target.value)} />
-            </label>
-            <label className="attendance-field" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <span>To</span>
-              <input className="foundation-input" type="date" value={reportTo} onChange={(e) => setReportTo(e.target.value)} />
-            </label>
-            <button type="button" className="foundation-secondary" onClick={() => void loadReport()} disabled={loading}>
-              <RefreshCw size={14} /> Run summary
-            </button>
-            <button type="button" className="foundation-primary" onClick={() => void downloadCsv()}>
-              <Download size={14} /> Download CSV
-            </button>
-          </section>
-
-          {report && (
-            <>
-              <section className="attendance-split-grid">
-                <article className="foundation-panel" style={{ padding: 20 }}>
-                  <p className="overview-eyebrow">Staff Summary ({report.days} day{report.days === 1 ? '' : 's'})</p>
-                  <h2 style={{ fontSize: 32, marginTop: 6, color: 'var(--emerald-400)' }}>{report.staff.attendanceRate}%</h2>
-                  <div className="attendance-mini-stats" style={{ marginTop: 12 }}>
-                    <div><small>Present</small><strong>{report.staff.present}</strong></div>
-                    <div><small>Late</small><strong>{report.staff.late}</strong></div>
-                    <div><small>Absent</small><strong>{report.staff.absent}</strong></div>
-                    <div><small>Geo-verified</small><strong>{report.staff.verified}</strong></div>
-                  </div>
-                </article>
-                <article className="foundation-panel" style={{ padding: 20 }}>
-                  <p className="overview-eyebrow">Student Summary ({report.days} day{report.days === 1 ? '' : 's'})</p>
-                  <h2 style={{ fontSize: 32, marginTop: 6, color: 'var(--indigo-400)' }}>{report.students.attendanceRate}%</h2>
-                  <div className="attendance-mini-stats" style={{ marginTop: 12 }}>
-                    <div><small>Present</small><strong>{report.students.present}</strong></div>
-                    <div><small>Late</small><strong>{report.students.late}</strong></div>
-                    <div><small>Absent</small><strong>{report.students.absent}</strong></div>
-                    <div><small>Geo-verified</small><strong>{report.students.verified}</strong></div>
-                  </div>
-                </article>
-              </section>
-
-              <section className="foundation-panel" style={{ overflow: 'hidden' }}>
-                <div className="overview-panel-heading">
-                  <div>
-                    <p className="overview-eyebrow">Usage by Admin Zone</p>
-                    <h2>Geolocation Verification Breakdown</h2>
-                  </div>
-                </div>
-                <div className="institution-table-head attendance-report-grid">
-                  <span>Location</span>
-                  <span>Staff check-ins</span>
-                  <span>Student check-ins</span>
-                  <span>Verified total</span>
-                </div>
-                {report.locations.map((loc) => (
-                  <article className="institution-row attendance-report-grid" key={loc.id}>
-                    <strong>{loc.name}</strong>
-                    <span>{loc.staffCheckIns}</span>
-                    <span>{loc.studentCheckIns}</span>
-                    <span className="status-badge status-present">{loc.verified}</span>
-                  </article>
-                ))}
-              </section>
-            </>
-          )}
-        </div>
+        <ReportsPanel
+          departments={departments}
+          defaultFrom={monthAgoIso}
+          defaultTo={todayIso}
+          onError={setError}
+          onSuccess={setSuccess}
+        />
       )}
 
-      {/* TAB 6: ADMIN LOCATIONS & POLICY */}
+      {/* TAB 9: SETTINGS, GEOFENCE ZONES & SHARED HOLIDAYS */}
       {tab === 'locations' && (
         <LocationsSettingsPanel
           locations={locations}
           policy={policy}
+          holidays={holidays}
           canEdit={canManageSettings}
-          onRefresh={loadLocationsAndSettings}
+          onRefresh={loadMeta}
           onError={setError}
           onSuccess={setSuccess}
         />
@@ -739,13 +810,7 @@ export default function UnifiedAttendance({
 
       {/* Detail Drawer */}
       {selected && (
-        <div
-          className="hr-detail-backdrop"
-          role="presentation"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setSelected(null);
-          }}
-        >
+        <div className="hr-detail-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setSelected(null); }}>
           <aside className="hr-detail-drawer" aria-label={`${selected.name} attendance details`}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
               <div>
@@ -757,24 +822,25 @@ export default function UnifiedAttendance({
               </button>
             </div>
             <div className="attendance-mini-stats" style={{ marginTop: 16, gridTemplateColumns: 'repeat(2, 1fr)' }}>
-              <div><small>Status</small><strong>{selected.status.replace('_', ' ')}</strong></div>
+              <div><small>Primary Status</small><strong>{selected.primaryStatus.replace(/_/g, ' ')}</strong></div>
               <div><small>Verification</small><strong>{selected.verificationStatus}</strong></div>
+              <div><small>Work / Break</small><strong>{formatMinutes(selected.workDurationMinutes)} / {formatMinutes(selected.breakDurationMinutes)}</strong></div>
               <div><small>Distance</small><strong>{formatDistance(selected.distanceMeters)}</strong></div>
-              <div>
-                <small>{selected.subjectType === 'STAFF' ? 'Duration' : 'GPS Accuracy'}</small>
-                <strong>
-                  {selected.subjectType === 'STAFF'
-                    ? `${Math.floor(selected.durationMinutes / 60)}h ${selected.durationMinutes % 60}m`
-                    : selected.accuracyMeters !== null ? `±${Math.round(selected.accuracyMeters)}m` : '—'}
-                </strong>
-              </div>
             </div>
+            {selected.flags.length > 0 && (
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 12 }}>
+                {selected.flags.map((f) => <span key={f} className="status-badge attendance-flag-pill">{f.replace(/_/g, ' ')}</span>)}
+              </div>
+            )}
             <h3 style={{ marginTop: 20, fontSize: 13 }}>Event &amp; Geolocation Log</h3>
             <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
-              {selected.events.map((event) => (
+              {selectedEvents?.events.map((event) => (
                 <div className="foundation-panel" key={event.id} style={{ padding: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                    <strong>{event.eventType.replace(/_/g, ' ')}</strong>
+                    <strong>
+                      {event.eventType.replace(/_/g, ' ')}
+                      {event.isCorrected && <span className="status-badge status-excused" style={{ marginLeft: 6 }}>Corrected</span>}
+                    </strong>
                     <span>{new Date(event.occurredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
                   {(event.locationName || event.address) && (
@@ -791,27 +857,43 @@ export default function UnifiedAttendance({
                   )}
                 </div>
               ))}
-              {selected.events.length === 0 && (
+              {loadingEventsId === selected.id && !selectedEvents && (
+                <div className="attendance-muted">Loading event history…</div>
+              )}
+              {selectedEvents && selectedEvents.events.length === 0 && (
                 <div className="attendance-muted">No attendance events recorded for this date.</div>
               )}
             </div>
+            {selectedEvents?.auditHistory && selectedEvents.auditHistory.length > 0 && (
+              <>
+                <h3 style={{ marginTop: 20, fontSize: 13 }}>Audit History</h3>
+                <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+                  {selectedEvents.auditHistory.map((a) => (
+                    <div className="attendance-timeline-item" key={a.id}>
+                      <div>
+                        <strong>{a.action.replace(/_/g, ' ')}</strong>
+                        {a.reason && <small>{a.reason}</small>}
+                      </div>
+                      <small>{new Date(a.createdAt).toLocaleDateString()}</small>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </aside>
         </div>
       )}
 
-      {/* Decision Modal */}
+      {/* Decision Confirmation Modal */}
       {decisionTarget && (
-        <div
-          className="foundation-modal-backdrop"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setDecisionTarget(null);
-          }}
-        >
+        <div className="foundation-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setDecisionTarget(null); }}>
           <form className="foundation-modal" onSubmit={(e) => void submitDecision(e)}>
             <header>
               <div>
                 <p>{decisionTarget.item.subjectType} Correction</p>
-                <h2>{decisionTarget.decision === 'approve' ? 'Approve request' : 'Reject request'}</h2>
+                <h2>
+                  {decisionTarget.action === 'APPROVE' ? 'Confirm approval' : decisionTarget.action === 'REJECT' ? 'Confirm rejection' : 'Request clarification'}
+                </h2>
               </div>
               <button type="button" onClick={() => setDecisionTarget(null)} aria-label="Close"><X size={16} /></button>
             </header>
@@ -819,18 +901,18 @@ export default function UnifiedAttendance({
               <strong>{decisionTarget.item.employeeName}</strong>: {decisionTarget.item.originalValue} → {decisionTarget.item.requestedValue} ({decisionTarget.item.reason})
             </p>
             <label>
-              <span>{decisionTarget.decision === 'approve' ? 'Approval note (optional)' : 'Rejection reason (required)'}</span>
+              <span>{decisionTarget.action === 'APPROVE' ? 'Reviewer note (optional)' : decisionTarget.action === 'REJECT' ? 'Rejection reason (required)' : 'Clarification question (required)'}</span>
               <input
                 value={decisionReason}
                 onChange={(e) => setDecisionReason(e.target.value)}
-                required={decisionTarget.decision === 'reject'}
-                placeholder="Enter note for the audit log"
+                required={decisionTarget.action !== 'APPROVE'}
+                placeholder="Recorded in the immutable audit trail"
               />
             </label>
             <footer>
               <button type="button" className="foundation-secondary" onClick={() => setDecisionTarget(null)}>Cancel</button>
               <button type="submit" className="foundation-primary">
-                {decisionTarget.decision === 'approve' ? 'Confirm approval' : 'Confirm rejection'}
+                <Clock3 size={13} /> Confirm
               </button>
             </footer>
           </form>
@@ -839,12 +921,7 @@ export default function UnifiedAttendance({
 
       {/* Submit Correction / Excuse Modal */}
       {showRequestModal && (
-        <div
-          className="foundation-modal-backdrop"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setShowRequestModal(false);
-          }}
-        >
+        <div className="foundation-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowRequestModal(false); }}>
           <form className="foundation-modal" onSubmit={(e) => void submitCorrectionRequest(e)}>
             <header>
               <div>
@@ -912,6 +989,10 @@ export default function UnifiedAttendance({
             <label>
               <span>Original value (optional)</span>
               <input value={reqOriginal} onChange={(e) => setReqOriginal(e.target.value)} placeholder="e.g. 08:22 or ABSENT" />
+            </label>
+            <label>
+              <span>Supporting reference / attachment URL (optional)</span>
+              <input value={reqAttachment} onChange={(e) => setReqAttachment(e.target.value)} placeholder="e.g. medical-note.pdf or document reference" />
             </label>
             <label>
               <span>Reason</span>

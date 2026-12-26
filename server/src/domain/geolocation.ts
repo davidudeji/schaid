@@ -27,6 +27,12 @@ export interface AttendancePolicy {
   defaultRadiusMeters: number;
   staffLateGraceMinutes: number;
   studentLateGraceMinutes: number;
+  earlyDepartureGraceMinutes: number;
+  defaultBreakMinutes: number;
+  maxBreakMinutes: number;
+  halfDayThresholdMinutes: number;
+  overtimeThresholdMinutes: number;
+  workingDays: number[]; // 0=Sun..6=Sat
   allowSelfCorrection: boolean;
 }
 
@@ -38,6 +44,12 @@ export const DEFAULT_ATTENDANCE_POLICY: AttendancePolicy = {
   defaultRadiusMeters: 150,
   staffLateGraceMinutes: 0,
   studentLateGraceMinutes: 15,
+  earlyDepartureGraceMinutes: 0,
+  defaultBreakMinutes: 60,
+  maxBreakMinutes: 90,
+  halfDayThresholdMinutes: 240,
+  overtimeThresholdMinutes: 480,
+  workingDays: [1, 2, 3, 4, 5],
   allowSelfCorrection: true,
 };
 

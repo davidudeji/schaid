@@ -278,17 +278,34 @@ export interface SchaidStore {
     subjectType?: 'STAFF' | 'STUDENT';
     sessionId?: string;
     classId?: string;
+    attendanceEventId?: string;
+    attachmentRef?: string;
     requestDate: string;
     correctionType: 'CLOCK_IN' | 'CLOCK_OUT' | 'STATUS';
     reason: string;
     originalValue: string;
     requestedValue: string;
-    status: 'PENDING' | 'APPROVED' | 'REJECTED';
+    status: 'PENDING' | 'INFO_REQUESTED' | 'APPROVED' | 'REJECTED';
     requestedById: string;
     decidedById?: string;
     decisionReason?: string;
     decidedAt?: string;
     createdAt: string;
+  }>;
+  attendanceExceptionRecords: Array<{
+    id: string;
+    key: string; // `${institutionId}:${membershipId}:${date}:${category}`
+    institutionId: string;
+    membershipId: string;
+    date: string;
+    category: string;
+    severity: 'LOW' | 'MEDIUM' | 'HIGH';
+    status: 'OPEN' | 'UNDER_REVIEW' | 'RESOLVED' | 'DISMISSED';
+    comments: Array<{ id: string; authorId: string; authorName: string; body: string; createdAt: string }>;
+    resolvedById?: string;
+    resolutionNote?: string;
+    resolvedAt?: string;
+    updatedAt: string;
   }>;
   programs: Array<{ id: string; institutionId: string; departmentId: string; name: string; code: string; archivedAt?: string }>;
   courses: Array<{
@@ -743,8 +760,9 @@ export function createSeededStore(): SchaidStore {
       { id: 'evt_6', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', eventType: 'CLOCK_OUT', occurredAt: '2026-12-26T16:45:00.000Z', address: 'Physics Block', source: 'MANUAL', verificationStatus: 'UNAVAILABLE' },
     ],
     attendanceCorrections: [
-      { id: 'corr_1', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', subjectType: 'STAFF', requestDate: '2026-12-26', correctionType: 'CLOCK_IN', reason: 'Badge reader was unavailable', originalValue: '08:22', requestedValue: '08:10', status: 'PENDING', requestedById: 'usr_lecturer', createdAt: '2026-12-26T09:15:00.000Z' },
+      { id: 'corr_1', institutionId: 'inst_atu', membershipId: 'mem_lecturer_atu', subjectType: 'STAFF', attendanceEventId: 'evt_5', requestDate: '2026-12-26', correctionType: 'CLOCK_IN', reason: 'Badge reader was unavailable', originalValue: '08:22', requestedValue: '08:10', status: 'PENDING', requestedById: 'usr_lecturer', createdAt: '2026-12-26T09:15:00.000Z' },
     ],
+    attendanceExceptionRecords: [],
     programs: [
       { id: 'prog_bsc_cs', institutionId: 'inst_atu', departmentId: 'dept_cs', name: 'BSc Computer Science', code: 'BSC-CS' },
     ],
@@ -803,6 +821,16 @@ export function createSeededStore(): SchaidStore {
         eventType: 'DEADLINE',
         startAt: '2026-12-20T23:59:00.000Z',
         endAt: '2026-12-20T23:59:00.000Z',
+        isPrivate: false,
+      },
+      {
+        id: 'cal_holiday_1',
+        institutionId: 'inst_atu',
+        sourceType: 'INSTITUTION',
+        title: 'New Year’s Day',
+        eventType: 'HOLIDAY',
+        startAt: '2027-01-01T00:00:00.000Z',
+        endAt: '2027-01-01T23:59:59.000Z',
         isPrivate: false,
       },
     ],
