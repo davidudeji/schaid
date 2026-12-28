@@ -533,6 +533,7 @@ export function createSeededStore() {
                 priority: 2,
                 dueDate: '2026-12-27T23:59:00.000Z',
                 isCompleted: false,
+                status: 'todo',
                 order: 0,
                 createdAt: '2026-12-26T10:00:00.000Z',
                 updatedAt: '2026-12-26T10:00:00.000Z',

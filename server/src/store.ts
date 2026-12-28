@@ -556,6 +556,7 @@ export interface SchaidStore {
     priority: 1 | 2 | 3 | 4;
     dueDate?: string;
     isCompleted: boolean;
+    status: 'todo' | 'in_progress' | 'done' | 'unstaged';
     completedAt?: string;
     order: number;
     createdAt: string;
@@ -1018,6 +1019,7 @@ export function createSeededStore(): SchaidStore {
         priority: 2,
         dueDate: '2026-12-27T23:59:00.000Z',
         isCompleted: false,
+        status: 'todo',
         order: 0,
         createdAt: '2026-12-26T10:00:00.000Z',
         updatedAt: '2026-12-26T10:00:00.000Z',

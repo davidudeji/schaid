@@ -9,6 +9,7 @@ interface PersonalTask {
   priority: 1 | 2 | 3 | 4;
   dueDate?: string;
   isCompleted: boolean;
+  status: 'todo' | 'in_progress' | 'done' | 'unstaged';
   completedAt?: string;
   order: number;
   createdAt: string;
@@ -18,14 +19,26 @@ interface PersonalTask {
 export default function Tasks() {
   const [tasks, setTasks] = useState<PersonalTask[]>([]);
   const [view, setView] = useState<'all' | 'open' | 'completed'>('open');
+  const [stage, setStage] = useState<'all' | PersonalTask['status']>('all');
   const [notice, setNotice] = useState('');
   const [title, setTitle] = useState('');
+
+  const stageLabels: Record<PersonalTask['status'], string> = {
+    todo: 'To do',
+    in_progress: 'In progress',
+    done: 'Done',
+    unstaged: 'Unstaged',
+  };
 
   async function loadTasks() {
     if (!getStoredToken()) return;
     try {
+      const filters = [
+        view === 'open' ? 'completed=false' : view === 'completed' ? 'completed=true' : '',
+        stage !== 'all' ? `status=${stage}` : '',
+      ].filter(Boolean).join('&');
       const result = await apiFetch<{ items: PersonalTask[] }>(
-        `/tasks${view === 'open' ? '?completed=false' : view === 'completed' ? '?completed=true' : ''}`,
+        `/tasks${filters ? `?${filters}` : ''}`,
       );
       setTasks(result.items);
     } catch (error) {
@@ -35,7 +48,7 @@ export default function Tasks() {
 
   useEffect(() => {
     void loadTasks();
-  }, [view]);
+  }, [view, stage]);
 
   async function createTask(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -55,10 +68,26 @@ export default function Tasks() {
   }
 
   async function completeTask(task: PersonalTask) {
+    const isCompleted = !task.isCompleted;
     try {
       await apiFetch<{ task: PersonalTask }>(`/tasks/${task.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ isCompleted: !task.isCompleted }),
+        body: JSON.stringify({
+          isCompleted,
+          status: isCompleted ? 'done' : 'todo',
+        }),
+      });
+      await loadTasks();
+    } catch (error) {
+      if (error instanceof ApiClientError) setNotice(error.message);
+    }
+  }
+
+  async function changeStage(task: PersonalTask, status: PersonalTask['status']) {
+    try {
+      await apiFetch<{ task: PersonalTask }>(`/tasks/${task.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
       });
       await loadTasks();
     } catch (error) {
@@ -96,6 +125,27 @@ export default function Tasks() {
             {label}
           </button>
         ))}
+        <label style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+          Stage
+          <select
+            value={stage}
+            onChange={(event) => setStage(event.target.value as 'all' | PersonalTask['status'])}
+            aria-label="Filter tasks by stage"
+            style={{
+              height: 34,
+              borderRadius: 8,
+              border: '1px solid var(--border-medium)',
+              background: 'var(--bg-surface)',
+              color: 'var(--text)',
+              padding: '0 8px',
+            }}
+          >
+            <option value="all">All stages</option>
+            {(Object.keys(stageLabels) as PersonalTask['status'][]).map((status) => (
+              <option key={status} value={status}>{stageLabels[status]}</option>
+            ))}
+          </select>
+        </label>
       </nav>
 
       <section className="foundation-panel" aria-label="Personal task list">
@@ -118,7 +168,7 @@ export default function Tasks() {
               key={task.id}
               style={{
                 display: 'grid',
-                gridTemplateColumns: '32px minmax(0, 1fr) auto',
+                gridTemplateColumns: '32px minmax(0, 1fr) 140px auto',
                 alignItems: 'center',
                 gap: 8,
                 minHeight: 54,
@@ -149,6 +199,23 @@ export default function Tasks() {
                 </strong>
                 {task.description && <small style={{ color: 'var(--text-muted)' }}>{task.description}</small>}
               </div>
+              <select
+                value={task.status ?? (task.isCompleted ? 'done' : 'todo')}
+                onChange={(event) => void changeStage(task, event.target.value as PersonalTask['status'])}
+                aria-label={`Stage for ${task.title}`}
+                style={{
+                  height: 34,
+                  borderRadius: 8,
+                  border: '1px solid var(--border-medium)',
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text)',
+                  padding: '0 8px',
+                }}
+              >
+                {(Object.keys(stageLabels) as PersonalTask['status'][]).map((status) => (
+                  <option key={status} value={status}>{stageLabels[status]}</option>
+                ))}
+              </select>
               <button
                 type="button"
                 className="topbar-icon-btn"

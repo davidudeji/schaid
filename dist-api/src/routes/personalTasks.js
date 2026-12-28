@@ -8,6 +8,7 @@ const taskInput = z.object({
     description: z.string().trim().max(5000).optional(),
     priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
     dueDate: z.string().datetime().nullable().optional(),
+    status: z.enum(['todo', 'in_progress', 'done', 'unstaged']).optional(),
 });
 export function createPersonalTasksRouter(store) {
     const router = Router();
@@ -24,9 +25,11 @@ export function createPersonalTasksRouter(store) {
     router.get('/tasks', requireAuth, requireTenant, (request, response) => {
         const { institutionId, userId } = request.appAuth;
         const completed = request.query.completed;
+        const status = request.query.status;
         const items = store.personalTasks
             .filter((task) => task.institutionId === institutionId && task.ownerId === userId)
             .filter((task) => completed === undefined || task.isCompleted === (completed === 'true'))
+            .filter((task) => status === undefined || task.status === status)
             .sort((a, b) => a.order - b.order || b.createdAt.localeCompare(a.createdAt));
         response.json({ items });
     });
@@ -43,6 +46,7 @@ export function createPersonalTasksRouter(store) {
                 priority: input.priority ?? 4,
                 dueDate: input.dueDate ?? undefined,
                 isCompleted: false,
+                status: input.status ?? 'todo',
                 order: store.personalTasks.length,
                 createdAt: now,
                 updatedAt: now,
@@ -63,6 +67,7 @@ export function createPersonalTasksRouter(store) {
                 priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
                 dueDate: z.string().datetime().nullable().optional(),
                 isCompleted: z.boolean().optional(),
+                status: z.enum(['todo', 'in_progress', 'done', 'unstaged']).optional(),
             }).parse(request.body);
             if (input.title !== undefined)
                 task.title = input.title;
@@ -75,6 +80,15 @@ export function createPersonalTasksRouter(store) {
             if (input.isCompleted !== undefined) {
                 task.isCompleted = input.isCompleted;
                 task.completedAt = input.isCompleted ? new Date().toISOString() : undefined;
+                if (input.isCompleted)
+                    task.status = 'done';
+                if (!input.isCompleted && task.status === 'done')
+                    task.status = 'todo';
+            }
+            if (input.status !== undefined) {
+                task.status = input.status;
+                task.isCompleted = input.status === 'done';
+                task.completedAt = input.status === 'done' ? new Date().toISOString() : undefined;
             }
             task.updatedAt = new Date().toISOString();
             response.json({ task });

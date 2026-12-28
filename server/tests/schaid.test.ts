@@ -218,6 +218,7 @@ test('API Acceptance: Personal tasks are tenant and owner scoped', async () => {
     assert.equal(created.status, 201);
     assert.equal(created.data.task.title, 'Prepare semester review');
     assert.equal(created.data.task.priority, 2);
+    assert.equal(created.data.task.status, 'todo');
 
     const open = await api('/tasks?completed=false', { token });
     assert.equal(open.status, 200);
@@ -230,6 +231,16 @@ test('API Acceptance: Personal tasks are tenant and owner scoped', async () => {
     });
     assert.equal(completed.status, 200);
     assert.equal(completed.data.task.isCompleted, true);
+    assert.equal(completed.data.task.status, 'done');
+
+    const staged = await api(`/tasks/${created.data.task.id}`, {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify({ status: 'in_progress' }),
+    });
+    assert.equal(staged.status, 200);
+    assert.equal(staged.data.task.status, 'in_progress');
+    assert.equal(staged.data.task.isCompleted, false);
 
     const switchInstitution = await api('/auth/switch-institution', {
       method: 'POST',
