@@ -1,28 +1,42 @@
-# Technical Specification: Todoist Clone in React.js
+# Frontend Technical Specification: Todoist-Inspired Task Management UI
 
 ## 1. Overview & Objectives
-This document outlines the technical architecture, data models, feature requirements, and implementation plan for building a full-featured task management web application modeled after **Todoist** using **React.js**.
+This document specifies a **frontend-only implementation** of a Todoist-inspired task management application in React and TypeScript. The application must provide polished, responsive, fully interactive demo behavior with no production backend dependency.
 
 ### Core Goals
-- **Fast Task Capture:** Instant natural-language input parsing for dates, priorities, projects, and labels.
-- **Flexible Views:** Seamless switching between List, Kanban Board, and Calendar views.
-- **Hierarchical Organization:** Support for nested projects, sections, and multi-level sub-tasks.
-- **Real-Time Collaboration & Productivity Tracking:** Shared workspaces, activity logs, and daily/weekly streak tracking (Karma).
+- **Fast Task Capture:** Natural-language parsing for dates, priorities, projects, and labels.
+- **Flexible Views:** Seamless switching between List, Kanban Board, Calendar, and Table views.
+- **Hierarchical Organization:** Nested projects, sections, and multi-level sub-tasks.
+- **Local Productivity State:** Karma, streaks, activity history, undo, filtering, and persistence in the browser.
+
+### Frontend Scope Boundary
+This specification excludes authentication services, databases, REST/GraphQL APIs, WebSockets, server-side authorization, file storage, push-notification delivery, and AI provider integrations.
+
+The frontend may use typed mock data, browser storage, and small in-browser adapters to simulate these capabilities. UI copy must make simulated collaboration or AI behavior clear if it is enabled.
+
+### Success Criteria
+- Every primary workflow is usable with no backend running.
+- All mutations update the UI immediately and remain consistent after refresh.
+- Keyboard, pointer, touch, loading, empty, and error states are implemented.
+- The app is responsive from 360 px mobile widths through large desktop viewports.
 
 ---
 
-## 2. Recommended Tech Stack
+## 2. Frontend Tech Stack
 
-| Layer | Technology | Rationale |
+| Area | Technology | Rationale |
 |---|---|---|
-| **Framework** | React 19+ (TypeScript) | Component-driven UI, strong typing for complex nested state |
-| **Build Tool** | Vite | Fast HMR and optimized production bundles |
-| **Styling** | Tailwind CSS + Radix UI / Shadcn | Accessible primitives (modals, dropdowns, popovers) with utility styling |
-| **State Management** | Zustand + TanStack Query | Lightweight client UI state + optimistic server-state caching |
-| **Drag & Drop** | `@dnd-kit/core` & `@dnd-kit/sortable` | Accessible drag-and-drop for Kanban columns, tasks, and sub-task nesting |
-| **NLP & Dates** | `chrono-node` + `date-fns` | Natural language date/time parsing and recurring rule calculations |
-| **Rich Text & AI** | TipTap + Web Speech API / LLM SDK | Task descriptions/comments + voice-to-task dictation ("Ramble") |
-| **Backend / Sync** | Supabase or Firebase (or REST/WebSockets) | Real-time multi-device sync, authentication, and file storage |
+| **Framework** | React 19+ with TypeScript | Typed component and state architecture |
+| **Build Tool** | Vite | Fast local development and production builds |
+| **Styling** | Existing project CSS/Tailwind or Shadcn patterns | Prefer the repository's established design system |
+| **State Management** | Zustand | Small, predictable store for tasks and UI state |
+| **Local Persistence** | `localStorage` or IndexedDB/Dexie | Browser refresh and offline demo persistence |
+| **Drag & Drop** | `@dnd-kit/core` and `@dnd-kit/sortable` | Accessible pointer and keyboard drag-and-drop |
+| **Dates** | `date-fns` plus a small date parser | Recurring dates, grouping, and natural-language quick add |
+| **Rich Text** | TipTap or an accessible Markdown editor | Task descriptions and comment composition |
+| **Icons** | Lucide React | Consistent, familiar interface icons |
+
+Do not add authentication, API clients, database packages, or sync dependencies unless an existing project module already provides a mock-compatible adapter.
 
 ---
 
@@ -132,8 +146,9 @@ export interface CustomFilter {
     - **Priority:** `p1`, `p2`, `p3`, `p4` (updates flag icon color immediately).
     - **Assignee:** `+Username` in shared projects.
 - **Reminders & Deadlines:**
-  - Time-based notifications via Service Workers / Web Push API.
-  - Location-based triggers via browser Geolocation API (for mobile/PWA).
+  - Add reminders through a local reminder editor with relative or absolute trigger times.
+  - Browser-based time reminders may use an in-app notification if permission is unavailable; do not require a push service.
+  - Show location-reminder fields as mock UI only unless the app already has a geolocation utility.
   - Separate `dueDate` (when you plan to work on it) and `deadline` (hard due date).
 
 ### 4.2 Organization & Multi-Layout Views
@@ -154,22 +169,28 @@ export interface CustomFilter {
   - **Supported Keywords:** `today`, `overdue`, `no date`, `p1`–`p4`, `@label`, `#project`, `##project` (includes sub-projects), `assigned to: me`.
   - **Example:** `(today | overdue) & #Work & !@waiting`
 
-### 4.4 AI & Automation Features
-- **Voice Brain-Dump ("Ramble"):**
-  - Uses browser `SpeechRecognition` (or Whisper API) to transcribe spoken notes, then sends the transcript to an LLM endpoint returning structured JSON tasks (`title`, `dueDate`, `priority`, `projectId`).
-- **AI Filter & Task Assistant:**
-  - Converts plain English prompts (e.g., *"Show me urgent work tasks due this week"*) into valid filter query strings.
-  - Breaks complex tasks into actionable sub-tasks with one click.
+### 4.4 Assisted Capture & Automation
+- **Voice Brain-Dump ("Ramble") (optional):**
+  - When browser `SpeechRecognition` is available, transcribe spoken notes and expose an editable review screen.
+  - Without speech recognition or AI credentials, provide a text fallback and deterministic demo task generation.
+  - Do not call a hosted model or external API by default.
+- **Filter Assistant:**
+  - Provide a local rule preset or parser that converts supported example prompts into valid filter strings.
+  - Clearly distinguish deterministic suggestions from live AI assistance.
+- **Task Breakdown:**
+  - Offer a predefined sub-task action and allow the user to edit generated sub-tasks before accepting them.
 - **Project Templates:**
-  - Serialize any project (sections, tasks, sub-tasks, relative due dates) into a reusable JSON template for one-click instantiation.
+  - Serialize a project into browser JSON and restore it as a new project with relative dates recalculated from today's date.
 
-### 4.5 Collaboration & Productivity Tracking
-- **Shared Workspaces:**
-  - Role-based access control (`Admin`, `Member`, `Guest`).
-  - Task-level comment threads supporting Markdown, file uploads, and audio voice notes.
+### 4.5 Demo Collaboration & Productivity Tracking
+- **Mock Collaboration:**
+  - Seed sample assignees and comments as local frontend data.
+  - Provide display-only role labels for demo users (`Admin`, `Member`, `Guest`).
+  - Support comments and attachment metadata in the task editor. File upload can be preview-only and must not claim server storage.
 - **Karma & Activity History:**
-  - Award Karma points for completing tasks on time, hitting daily/weekly goals, and maintaining streaks.
-  - Immutable `ActivityLog` table tracking task creation, updates, completions, and comments for undo/audit history.
+  - Award Karma points locally for completed tasks, goals, and streaks.
+  - Keep an `ActivityLog` array in the Zustand store and preserve it in browser storage for undo and demo history.
+  - Reset, seed, or clear demo data through an explicit frontend setting.
 
 ---
 
@@ -192,8 +213,8 @@ src/
 │   │   ├── BoardView.tsx         # Kanban columns with horizontal/vertical DnD
 │   │   ├── CalendarView.tsx      # Day/Week/Month time-blocking grid
 │   │   └── TableView.tsx         # Tabular multi-column task view
-│   └── ai/
-│       └── VoiceRambleModal.tsx  # Speech-to-structured-tasks interface
+│   └── assisted/
+│       └── RambleModal.tsx       # Optional speech/text capture with editable review
 ├── lib/
 │   ├── nlpParser.ts              # Quick-add string tokenizer (dates, #, @, p1-p4)
 │   ├── filterEngine.ts           # Boolean query parser & evaluator
@@ -206,26 +227,39 @@ src/
 
 ---
 
-## 6. State Management & Sync Strategy
-1. **Optimistic Updates:** All task mutations (create, complete, reschedule, reorder) update the Zustand store immediately and push an inverse action onto an **Undo Stack** (accessible via `Ctrl/Cmd + Z` or toast notification).
-2. **Offline-First Persistence:** Cache tasks, projects, and labels in `IndexedDB` (via Dexie.js or TanStack Query persister) so the app loads instantaneously and works offline.
-3. **Conflict Resolution:** Use server-assigned monotonic sync tokens or last-write-wins timestamps per field when reconciling offline edits across multiple devices.
+## 6. Local State & Persistence
+1. **Immediate Updates:** Every task mutation (create, complete, reschedule, reorder) updates the Zustand store synchronously and pushes an inverse action to an undo stack.
+2. **Undo/Redo:** Support `Ctrl/Cmd + Z` and a visible toast action for recent mutations. Limit undo history to a sensible client memory bound.
+3. **Browser Persistence:** Persist tasks, projects, sections, labels, filters, UI preferences, Karma, and activity history with IndexedDB or `localStorage`.
+4. **Deterministic Demo Data:** Ship seed data that represents productive and empty states. A reset action must restore it without deleting unrelated application state.
+5. **Storage Recovery:** On malformed or unavailable browser storage, display a non-blocking warning and fall back to in-memory state.
+6. **No Sync Claims:** The UI must not imply cross-device synchronization or real-time collaboration unless an existing project adapter is explicitly integrated.
 
 ---
 
-## 7. Phased Implementation Roadmap
+## 7. Frontend Implementation Roadmap
 
-### Phase 1: Core MVP (Weeks 1–2)
-- Project setup (React, TypeScript, Tailwind, Zustand).
-- Authentication & basic CRUD for Projects, Sections, Tasks, and Sub-tasks.
-- Natural Language Quick Add (`nlpParser.ts`) + Inbox, Today, and List views.
+### Phase 1: Core Demo (Weeks 1–2)
+- Set up React, TypeScript, Vite, styling, and Zustand in the existing frontend.
+- Implement local projects, sections, tasks, sub-tasks, seed data, and browser persistence.
+- Build Quick Add, Inbox, Today, Upcoming, and the List view.
 
 ### Phase 2: Advanced Views & Filtering (Weeks 3–4)
-- Drag-and-drop Kanban Board view and Calendar time-blocking view.
-- Labels, Priorities (`p1`–`p4`), Recurring tasks, and the Boolean Filter Engine.
-- Keyboard shortcuts and Undo/Redo stack.
+- Implement Kanban, Calendar, and Table views.
+- Add labels, priorities, recurrence rules, drag-and-drop, and the local Boolean Filter Engine.
+- Add keyboard shortcuts, search, undo/redo, responsive navigation, and loading/empty states.
 
-### Phase 3: Collaboration, AI & Polish (Weeks 5–6)
-- Shared projects, task assignments, and rich-text comment threads.
-- Voice-to-task ("Ramble") and AI sub-task breakdown.
-- Karma streak dashboard, browser push notifications, and PWA offline support.
+### Phase 3: Assisted Features & Polish (Weeks 5–6)
+- Add mock assignees, comments, attachment previews, templates, and Karma/activity UI.
+- Add optional browser speech capture and deterministic text-assisted task review.
+- Complete accessibility, responsive QA, persistence recovery, theme polish, and demo reset controls.
+
+## 8. Acceptance Checklist
+- [ ] All primary workflows work with the API server disabled and no network credentials configured.
+- [ ] Create, edit, complete, restore, delete, reorder, and reschedule actions update immediately.
+- [ ] Refresh preserves local projects, tasks, filters, preferences, and activity history.
+- [ ] List, Board, Calendar, and Table layouts share one normalized local store.
+- [ ] Invalid filters, malformed storage, and unavailable browser APIs fail gracefully.
+- [ ] Modals, menus, inputs, drag handles, and controls support keyboard access and visible focus.
+- [ ] Mobile navigation, Quick Add, task details, and long task names remain usable at 360 px width.
+- [ ] No UI text implies real authentication, server sync, uploads, push delivery, or AI calls unless they exist.
