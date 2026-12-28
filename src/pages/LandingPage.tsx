@@ -24,7 +24,6 @@ export default function LandingPage() {
 
           <div className="brand-nav-links">
             <Link className="brand-nav-link" to="/app/academic/structure">Academics</Link>
-            <Link className="brand-nav-link" to="/app/academic/timetable">Calendar</Link>
             <Link className="brand-nav-link" to="/app/academic/learning">Learning</Link>
             <Link className="brand-nav-link" to="/app/research">Research</Link>
             <Link className="brand-nav-link" to="/app/audit">Audit</Link>
@@ -117,7 +116,7 @@ export default function LandingPage() {
             <span className="brand-card-link">Manage admissions <ArrowRight size={14} /></span>
           </Link>
 
-          <Link className="brand-card" to="/app/academic/timetable">
+          <Link className="brand-card" to="/app/academic/courses">
             <span className="brand-card-icon"><CalendarDays size={20} /></span>
             <h3>Academic operations</h3>
             <p>Sessions, semesters, courses, timetables, attendance, examinations, grading, and approval workflows.</p>
@@ -190,7 +189,6 @@ export default function LandingPage() {
             <Link className="brand-nav-link" to="/app/platform/institutions">Institutions</Link>
             <Link className="brand-nav-link" to="/app/admin/users">Users &amp; RBAC</Link>
             <Link className="brand-nav-link" to="/app/audit">Audit log</Link>
-            <Link className="brand-nav-link" to="/app/release">Release readiness</Link>
           </div>
         </div>
       </footer>

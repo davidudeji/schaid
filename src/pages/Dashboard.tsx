@@ -57,7 +57,6 @@ export default function Dashboard() {
         <article className="foundation-panel">
           <div className="overview-panel-heading">
             <div><p className="overview-eyebrow">Today's schedule</p><h2>Teaching timetable</h2></div>
-            <Link className="overview-inline-link" to="/app/academic/timetable">Full timetable <ArrowRight size={14} /></Link>
           </div>
           <div style={{ padding: '4px 16px' }}>
             {schedule.map((item) => (

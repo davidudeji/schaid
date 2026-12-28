@@ -14,7 +14,6 @@ import Inventory from './pages/admin/Inventory';
 // Academic
 import Courses from './pages/academic/Courses';
 import AcademicStructure from './pages/academic/AcademicStructure';
-import Timetable from './pages/academic/Timetable';
 import Attendance from './pages/academic/Attendance';
 import Grades from './pages/academic/Grades';
 import Learning from './pages/academic/Learning';
@@ -39,7 +38,6 @@ import {
 } from './pages/FoundationAuth';
 import AuditLog from './pages/AuditLog';
 import PlatformInstitutions from './pages/PlatformInstitutions';
-import ReleaseReadiness from './pages/ReleaseReadiness';
 import HrAttendance from './pages/hr/Attendance';
 import UnifiedAttendance from './pages/attendance/UnifiedAttendance';
 import Tasks from './pages/tasks/Tasks';
@@ -61,7 +59,6 @@ export default function App() {
           <Route index element={<Dashboard />} />
           <Route path="profile" element={<Profile />} />
           <Route path="audit" element={<AuditLog />} />
-          <Route path="release" element={<ReleaseReadiness />} />
           <Route path="platform/institutions" element={<PlatformInstitutions />} />
 
           {/* Administration */}
@@ -73,7 +70,6 @@ export default function App() {
           {/* Academic */}
           <Route path="academic/structure" element={<AcademicStructure />} />
           <Route path="academic/courses"    element={<Courses />} />
-          <Route path="academic/timetable"  element={<Timetable />} />
           <Route path="academic/attendance" element={<Attendance />} />
           <Route path="attendance" element={<UnifiedAttendance />} />
           <Route path="attendance/check-in" element={<UnifiedAttendance initialTab="check-in" />} />

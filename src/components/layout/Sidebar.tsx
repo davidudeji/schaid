@@ -2,7 +2,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, BookOpen, CalendarDays, ScanLine, BarChart2,
   Monitor, Bell, LogOut, Settings, ScrollText, Landmark, GraduationCap,
-  ClipboardCheck, FlaskConical, Rocket, UserRoundCheck, WalletCards, ReceiptText, CheckSquare
+  ClipboardCheck, FlaskConical, UserRoundCheck, WalletCards, ReceiptText, CheckSquare
 } from 'lucide-react';
 import type { MouseEventHandler } from 'react';
 import { useAuth } from '../../lib/auth';
@@ -33,7 +33,6 @@ const navSections: NavSection[] = [
     items: [
       { to: '/app/audit', label: 'Audit log', icon: <ScrollText size={16} /> },
       { to: '/app/platform/institutions', label: 'Institutions', icon: <Landmark size={16} /> },
-      { to: '/app/release', label: 'Release readiness', icon: <Rocket size={16} /> },
     ],
   },
   {
@@ -56,7 +55,6 @@ const navSections: NavSection[] = [
       { to: '/app/academic/structure', label: 'Academic structure', icon: <GraduationCap size={16} /> },
       { to: '/app/academic/courses', label: 'My Courses', icon: <BookOpen size={16} /> },
       { to: '/app/academic/learning', label: 'Learning workspace', icon: <ClipboardCheck size={16} /> },
-      { to: '/app/academic/timetable', label: 'Timetable', icon: <CalendarDays size={16} /> },
       { to: '/app/academic/grades', label: 'Gradebook', icon: <BarChart2 size={16} /> },
     ],
   },
