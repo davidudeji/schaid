@@ -1,22 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  CalendarDays, Check, ChevronDown, Circle, Columns3, Filter, Inbox, LayoutGrid,
-  List as ListIcon, MoreHorizontal, Plus, Search, Settings2, Table2, Undo2, X,
+  CalendarDays, Check, Columns3, Filter, Inbox, LayoutGrid,
+  List as ListIcon, MoreHorizontal, Plus, Search, Table2, Undo2, X,
 } from 'lucide-react';
 import { DndContext, PointerSensor, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { addDays, format, isBefore, isToday, startOfDay } from 'date-fns';
-import { dateKey, loadState, makeId, saveState, seedState } from './taskStore';
+import { dateKey, loadState, makeId, saveState } from './taskStore';
 import type { Priority, Project, SystemView, Task, TaskState, ViewMode } from './types';
 import './tasks.css';
 
-function parseQuickAdd(input: string) {
+function parseQuickAdd(input: string, projects: Project[], defaultProjectId: string) {
   let title = input.trim();
   let priority: Priority = 4;
-  let projectId = 'inbox';
+  let projectId = defaultProjectId;
   let dueDate: string | null = null;
-  const labelIds: string[] = [];
 
   const priorityMatch = title.match(/\bp([1-4])\b/i);
   if (priorityMatch) {
@@ -27,23 +26,18 @@ function parseQuickAdd(input: string) {
   const projectMatch = title.match(/#([\w-]+)/);
   if (projectMatch) {
     const name = projectMatch[1].toLowerCase();
-    if (['work', 'personal', 'research', 'inbox'].includes(name)) projectId = name;
+    const project = projects.find((item) => item.name.toLowerCase().replace(/\s+/g, '-') === name);
+    if (project) projectId = project.id;
     title = title.replace(projectMatch[0], '').trim();
   }
 
-  for (const match of title.matchAll(/@(\w+)/g)) {
-    const name = match[1].toLowerCase();
-    if (name === 'urgent') labelIds.push('label-urgent');
-    if (name === 'work') labelIds.push('label-work');
-    if (name === 'home') labelIds.push('label-home');
-  }
-  title = title.replace(/@(\w+)/g, '').replace(/\s+/g, ' ').trim();
+  title = title.replace(/\s+/g, ' ').trim();
 
   if (/\btoday\b/i.test(title)) { dueDate = new Date().toISOString(); title = title.replace(/\btoday\b/i, '').trim(); }
   if (/\btomorrow\b/i.test(title)) { dueDate = addDays(startOfDay(new Date()), 1).toISOString(); title = title.replace(/\btomorrow\b/i, '').trim(); }
   if (/\bnext week\b/i.test(title)) { dueDate = addDays(startOfDay(new Date()), 7).toISOString(); title = title.replace(/\bnext week\b/i, '').trim(); }
 
-  return { title, priority, projectId, dueDate, labelIds };
+  return { title, priority, projectId, dueDate };
 }
 
 function TaskCheck({ task, onToggle }: { task: Task; onToggle: (id: string) => void }) {
@@ -86,7 +80,6 @@ function TaskRow({ task, projects, labels, onToggle, onOpen, onDelete }: {
           })}
         </div>
       </div>
-      {task.assignee && <span className="todo-avatar" title={task.assignee}>{task.assignee.slice(0, 1)}</span>}
       <button type="button" className="todo-row-menu" onClick={(event) => { event.stopPropagation(); onDelete(task.id); }} aria-label={`Delete ${task.title}`}><X size={14} /></button>
     </article>
   );
@@ -101,7 +94,9 @@ function BoardColumn({ id, name, tasks, projects, labels, onToggle, onOpen, onDe
     <SortableContext items={tasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>
       <section ref={setNodeRef} className={`todo-board-column${isOver ? ' drop-target' : ''}`}>
         <header><strong>{name}</strong><span>{tasks.length}</span></header>
-        {tasks.map((task) => <TaskRow key={task.id} task={task} projects={projects} labels={labels} onToggle={onToggle} onOpen={onOpen} onDelete={onDelete} />)}
+        <div className="todo-board-cards">
+          {tasks.map((task) => <TaskRow key={task.id} task={task} projects={projects} labels={labels} onToggle={onToggle} onOpen={onOpen} onDelete={onDelete} />)}
+        </div>
         <button type="button" onClick={onAdd}><Plus size={14} />Add task</button>
       </section>
     </SortableContext>
@@ -110,14 +105,17 @@ function BoardColumn({ id, name, tasks, projects, labels, onToggle, onOpen, onDe
 
 export default function Tasks() {
   const [state, setState] = useState<TaskState>(() => loadState());
-  const [systemView, setSystemView] = useState<SystemView>('inbox');
-  const [layout, setLayout] = useState<ViewMode>('list');
-  const [selectedProject, setSelectedProject] = useState('inbox');
+  const [systemView, setSystemView] = useState<SystemView>('filters');
+  const [layout, setLayout] = useState<ViewMode>('board');
+  const [selectedProject, setSelectedProject] = useState('tasks');
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickTitle, setQuickTitle] = useState('');
+  const [quickTarget, setQuickTarget] = useState<{ projectId: string; sectionId: string | null }>({ projectId: 'tasks', sectionId: 'tasks-todo' });
+  const [stageOpen, setStageOpen] = useState(false);
+  const [stageName, setStageName] = useState('');
   const [detailTask, setDetailTask] = useState<Task | null>(null);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useState('#tasks');
   const [undoStack, setUndoStack] = useState<Task[][]>([]);
   const [notice, setNotice] = useState('');
   const [mobileSidebar, setMobileSidebar] = useState(false);
@@ -139,6 +137,15 @@ export default function Tasks() {
 
   function snapshot() { setUndoStack((stack) => [...stack, state.tasks].slice(-30)); }
 
+  function openQuickAdd(projectId = selectedProject, sectionId?: string | null) {
+    const fallbackSection = layout === 'board' && projectId !== 'inbox'
+      ? state.sections.find((section) => section.projectId === projectId)?.id || null
+      : null;
+    setQuickTarget({ projectId, sectionId: sectionId === undefined ? fallbackSection : sectionId });
+    setQuickTitle('');
+    setQuickOpen(true);
+  }
+
   function undo() {
     setUndoStack((stack) => {
       if (!stack.length) { setNotice('Nothing to undo'); return stack; }
@@ -151,14 +158,15 @@ export default function Tasks() {
 
   function addTask(event: React.FormEvent) {
     event.preventDefault();
-    const parsed = parseQuickAdd(quickTitle);
+    const parsed = parseQuickAdd(quickTitle, state.projects, quickTarget.projectId);
     if (!parsed.title) return;
     snapshot();
+    const projectId = parsed.projectId;
     const task: Task = {
-      id: makeId('task'), projectId: parsed.projectId, sectionId: null, parentTaskId: null,
+      id: makeId('task'), projectId, sectionId: projectId === quickTarget.projectId ? quickTarget.sectionId : null, parentTaskId: null,
       title: parsed.title, description: '', priority: parsed.priority, dueDate: parsed.dueDate,
-      deadline: null, durationMinutes: null, recurrenceRule: null, labelIds: parsed.labelIds,
-      assignee: null, isCompleted: false, completedAt: null, order: state.tasks.length + 1,
+      deadline: null, durationMinutes: null, recurrenceRule: null, labelIds: [],
+      isCompleted: false, completedAt: null, order: state.tasks.length + 1,
       createdAt: new Date().toISOString(), comments: [],
     };
     setState((current) => ({ ...current, tasks: [...current.tasks, task] }));
@@ -173,7 +181,6 @@ export default function Tasks() {
       const isCompleted = !target.isCompleted;
       return {
         ...current,
-        karma: current.karma + (isCompleted ? 12 : -12),
         tasks: current.tasks.map((task) => task.id === id ? { ...task, isCompleted, completedAt: isCompleted ? new Date().toISOString() : null } : task),
       };
     });
@@ -199,6 +206,19 @@ export default function Tasks() {
     setDetailTask((current) => current ? { ...current, comments: [...current.comments, comment] } : current);
   }
 
+  function addStage(event: React.FormEvent) {
+    event.preventDefault();
+    const name = stageName.trim();
+    if (!name) return;
+    const projectId = selectedProject === 'inbox' ? 'tasks' : selectedProject;
+    setState((current) => ({
+      ...current,
+      sections: [...current.sections, { id: makeId('stage'), projectId, name, isCollapsed: false }],
+    }));
+    setStageName('');
+    setStageOpen(false);
+  }
+
   const visibleTasks = useMemo(() => {
     let tasks = state.tasks.filter((task) => !task.parentTaskId);
     if (systemView === 'today') tasks = tasks.filter((task) => task.dueDate && (isToday(new Date(task.dueDate)) || isBefore(new Date(task.dueDate), startOfDay(new Date()))));
@@ -208,10 +228,10 @@ export default function Tasks() {
     if (systemView === 'filters') tasks = tasks.filter((task) => {
       if (filter.includes('today') && task.dueDate && !isToday(new Date(task.dueDate))) return false;
       if (filter.includes('overdue') && (!task.dueDate || !isBefore(new Date(task.dueDate), startOfDay(new Date())))) return false;
-      if (filter.includes('@work') && !task.labelIds.includes('label-work')) return false;
       if (filter.includes('p1') && task.priority !== 1) return false;
       if (filter.startsWith('#')) {
-        const project = state.projects.find((item) => item.name.toLowerCase() === filter.slice(1).trim());
+        const projectName = filter.slice(1).trim().replace(/-/g, ' ');
+        const project = state.projects.find((item) => item.name.toLowerCase() === projectName);
         if (project && task.projectId !== project.id) return false;
       }
       return true;
@@ -226,7 +246,7 @@ export default function Tasks() {
   function openProject(project: Project) {
     setSelectedProject(project.id);
     setSystemView(project.id === 'inbox' ? 'inbox' : 'filters');
-    setFilter(project.id === 'inbox' ? '' : `#${project.name.toLowerCase()}`);
+    setFilter(project.id === 'inbox' ? '' : `#${project.name.toLowerCase().replace(/\s+/g, '-')}`);
     setMobileSidebar(false);
   }
 
@@ -264,21 +284,20 @@ export default function Tasks() {
   return (
     <main className="todo-workspace">
       <aside className={`todo-sidebar${mobileSidebar ? ' mobile-open' : ''}`}>
-        <div className="todo-account"><span>FL</span><div><strong>Franc’s workspace</strong><small>{state.karma} karma · {state.streak} day streak</small></div><ChevronDown size={15} /></div>
-        <button className="todo-add" type="button" onClick={() => setQuickOpen(true)}><Plus size={16} /> Add task <kbd>Q</kbd></button>
+        <div className="todo-account"><span>L</span><div><strong>Local workspace</strong><small>Saved in this browser</small></div></div>
+        <button className="todo-add" type="button" onClick={() => openQuickAdd()}><Plus size={16} /> Add task <kbd>Q</kbd></button>
         <nav className="todo-nav" aria-label="Task navigation">
           <button type="button" className={systemView === 'inbox' ? 'active' : ''} onClick={() => { setSystemView('inbox'); setSelectedProject('inbox'); setFilter(''); }}><Inbox size={16} /> Inbox <b>{state.tasks.filter((task) => task.projectId === 'inbox' && !task.isCompleted).length}</b></button>
           <button type="button" className={systemView === 'today' ? 'active' : ''} onClick={() => setSystemView('today')}><CalendarDays size={16} /> Today <b>{state.tasks.filter((task) => task.dueDate && isToday(new Date(task.dueDate)) && !task.isCompleted).length}</b></button>
           <button type="button" className={systemView === 'upcoming' ? 'active' : ''} onClick={() => setSystemView('upcoming')}><Columns3 size={16} /> Upcoming</button>
           <button type="button" className={systemView === 'filters' ? 'active' : ''} onClick={() => setSystemView('filters')}><Filter size={16} /> Filters & labels</button>
         </nav>
-        <div className="todo-project-heading"><span>Projects</span><Plus size={14} /></div>
+        <div className="todo-project-heading"><span>Projects</span><button type="button" aria-label="Add stage" title="Add stage" onClick={() => setStageOpen(true)}><Plus size={14} /></button></div>
         <nav className="todo-projects" aria-label="Projects">
           {state.projects.filter((project) => project.id !== 'inbox').map((project) => (
-            <button type="button" key={project.id} className={selectedProject === project.id ? 'active' : ''} onClick={() => openProject(project)}><i style={{ background: project.color }} /><span>{project.name}</span>{project.isFavorite && <Circle size={8} />}</button>
+            <button type="button" key={project.id} className={selectedProject === project.id ? 'active' : ''} onClick={() => openProject(project)}><i style={{ background: project.color }} /><span>{project.name}</span></button>
           ))}
         </nav>
-        <button className="todo-reset" type="button" onClick={() => { snapshot(); setState(seedState()); setNotice('Demo data reset'); }}><Settings2 size={15} /> Reset demo data</button>
       </aside>
       {mobileSidebar && <button className="todo-sidebar-backdrop" type="button" aria-label="Close sidebar" onClick={() => setMobileSidebar(false)} />}
 
@@ -289,29 +308,31 @@ export default function Tasks() {
           <div className="todo-header-actions">
             <label className="todo-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search tasks" /></label>
             <button type="button" className="todo-icon-btn" onClick={undo} disabled={!undoStack.length} aria-label="Undo"><Undo2 size={16} /></button>
-            <button type="button" className="todo-icon-btn" onClick={() => setQuickOpen(true)} aria-label="Add task"><Plus size={17} /></button>
+            <button type="button" className="todo-icon-btn" onClick={() => openQuickAdd()} aria-label="Add task"><Plus size={17} /></button>
           </div>
         </header>
 
-        {systemView === 'filters' && <div className="todo-filter-bar"><Filter size={14} /><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Try today & @work or p1" /><button type="button" onClick={() => setFilter('today')}>Today</button><button type="button" onClick={() => setFilter('@work')}>@work</button></div>}
+          {systemView === 'filters' && <div className="todo-filter-bar"><Filter size={14} /><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Try today, overdue, or p1" /><button type="button" onClick={() => setFilter('today')}>Today</button><button type="button" onClick={() => setFilter('overdue')}>Overdue</button></div>}
 
         <nav className="todo-viewbar" aria-label="View layout">
           <div>{(['list', 'board', 'calendar', 'table'] as ViewMode[]).map((mode) => { const Icon = mode === 'list' ? ListIcon : mode === 'board' ? LayoutGrid : mode === 'calendar' ? CalendarDays : Table2; return <button type="button" key={mode} className={layout === mode ? 'active' : ''} onClick={() => setLayout(mode)}><Icon size={14} />{mode}</button>; })}</div>
           <span>{visibleTasks.filter((task) => !task.isCompleted).length} open</span>
         </nav>
 
-        {layout === 'list' && <DndContext sensors={sensors} onDragEnd={handleDragEnd}><SortableContext items={visibleTasks.map((task) => task.id)} strategy={verticalListSortingStrategy}><section className="todo-list" aria-label="Task list">{visibleTasks.map((task) => <TaskRow key={task.id} task={task} projects={state.projects} labels={state.labels} onToggle={toggleTask} onOpen={setDetailTask} onDelete={deleteTask} />)}{visibleTasks.length === 0 && <div className="todo-empty"><Check size={20} /><strong>All clear</strong><span>No tasks match this view.</span></div>}<button type="button" className="todo-inline-add" onClick={() => setQuickOpen(true)}><Plus size={15} /> Add task</button></section></SortableContext></DndContext>}
+        {layout === 'list' && <DndContext sensors={sensors} onDragEnd={handleDragEnd}><SortableContext items={visibleTasks.map((task) => task.id)} strategy={verticalListSortingStrategy}><section className="todo-list" aria-label="Task list">{visibleTasks.map((task) => <TaskRow key={task.id} task={task} projects={state.projects} labels={state.labels} onToggle={toggleTask} onOpen={setDetailTask} onDelete={deleteTask} />)}{visibleTasks.length === 0 && <div className="todo-empty"><Check size={20} /><strong>All clear</strong><span>No tasks match this view.</span></div>}<button type="button" className="todo-inline-add" onClick={() => openQuickAdd()}><Plus size={15} /> Add task</button></section></SortableContext></DndContext>}
 
-        {layout === 'board' && <DndContext sensors={sensors} onDragEnd={handleDragEnd}><div className="todo-board">{(selectedProject === 'work' ? state.sections.filter((section) => section.projectId === 'work') : state.sections.filter((section) => section.projectId === selectedProject)).map((section) => <BoardColumn key={section.id} id={section.id} name={section.name} tasks={visibleTasks.filter((task) => task.sectionId === section.id)} projects={state.projects} labels={state.labels} onToggle={toggleTask} onOpen={setDetailTask} onDelete={deleteTask} onAdd={() => setQuickOpen(true)} />)}<BoardColumn id="todo-unsectioned" name="No section" tasks={visibleTasks.filter((task) => !task.sectionId)} projects={state.projects} labels={state.labels} onToggle={toggleTask} onOpen={setDetailTask} onDelete={deleteTask} onAdd={() => setQuickOpen(true)} />{selectedProject !== 'work' && state.sections.filter((section) => section.projectId === selectedProject).length === 0 && visibleTasks.length === 0 && <div className="todo-empty"><LayoutGrid size={20} /><strong>No board sections</strong><span>Select a project with sections to see its board.</span></div>}</div></DndContext>}
+        {layout === 'board' && <DndContext sensors={sensors} onDragEnd={handleDragEnd}><div className="todo-board">{state.sections.filter((section) => section.projectId === selectedProject).map((section) => <BoardColumn key={section.id} id={section.id} name={section.name} tasks={visibleTasks.filter((task) => task.sectionId === section.id)} projects={state.projects} labels={state.labels} onToggle={toggleTask} onOpen={setDetailTask} onDelete={deleteTask} onAdd={() => openQuickAdd(section.projectId, section.id)} />)}<BoardColumn id="todo-unsectioned" name="No stage" tasks={visibleTasks.filter((task) => !task.sectionId)} projects={state.projects} labels={state.labels} onToggle={toggleTask} onOpen={setDetailTask} onDelete={deleteTask} onAdd={() => openQuickAdd(selectedProject, null)} />{state.sections.filter((section) => section.projectId === selectedProject).length === 0 && visibleTasks.length === 0 && <div className="todo-empty"><LayoutGrid size={20} /><strong>No stages yet</strong><span>Add a stage to start organizing cards.</span></div>}</div></DndContext>}
 
         {layout === 'calendar' && <section className="todo-calendar" aria-label="Calendar view">{Array.from({ length: 14 }, (_, index) => { const day = addDays(startOfDay(new Date()), index - 3); const tasks = visibleTasks.filter((task) => task.dueDate && dateKey(task.dueDate) === format(day, 'yyyy-MM-dd')); return <article key={index} className={isToday(day) ? 'today' : ''}><header><span>{format(day, 'EEE')}</span><strong>{format(day, 'd')}</strong></header>{tasks.map((task) => <button type="button" key={task.id} onClick={() => setDetailTask(task)}><i className={`priority-dot priority-${task.priority}`} />{task.title}</button>)}</article>; })}</section>}
 
-        {layout === 'table' && <section className="todo-table" aria-label="Table view"><div className="todo-table-head"><span>Task</span><span>Project</span><span>Due</span><span>Priority</span><span>Owner</span></div>{visibleTasks.map((task) => <div className="todo-table-row" key={task.id}><span><TaskCheck task={task} onToggle={toggleTask} /><button type="button" className="todo-table-title" onClick={() => setDetailTask(task)}>{task.title}</button></span><span>{state.projects.find((project) => project.id === task.projectId)?.name}</span><span>{task.dueDate ? format(new Date(task.dueDate), 'MMM d') : 'No date'}</span><span>P{task.priority}</span><span>{task.assignee || 'Unassigned'}</span></div>)}</section>}
+        {layout === 'table' && <section className="todo-table" aria-label="Table view"><div className="todo-table-head"><span>Task</span><span>Project</span><span>Stage</span><span>Due</span><span>Priority</span></div>{visibleTasks.map((task) => <div className="todo-table-row" key={task.id}><span><TaskCheck task={task} onToggle={toggleTask} /><button type="button" className="todo-table-title" onClick={() => setDetailTask(task)}>{task.title}</button></span><span>{state.projects.find((project) => project.id === task.projectId)?.name}</span><span>{state.sections.find((section) => section.id === task.sectionId)?.name || 'Unassigned'}</span><span>{task.dueDate ? format(new Date(task.dueDate), 'MMM d') : 'No date'}</span><span>P{task.priority}</span></div>)}</section>}
       </section>
 
-      {quickOpen && <div className="todo-modal-backdrop" role="presentation" onMouseDown={() => setQuickOpen(false)}><form className="todo-quick-modal" onSubmit={addTask} onMouseDown={(event) => event.stopPropagation()}><input autoFocus value={quickTitle} onChange={(event) => setQuickTitle(event.target.value)} placeholder="Task name" aria-label="Task name" /><div className="todo-token-preview"><span>Try</span><code>today #work @urgent p1</code></div><footer><button type="button" className="foundation-secondary" onClick={() => setQuickOpen(false)}>Cancel</button><button type="submit" className="foundation-primary">Add task</button></footer></form></div>}
+      {quickOpen && <div className="todo-modal-backdrop" role="presentation" onMouseDown={() => setQuickOpen(false)}><form className="todo-quick-modal" onSubmit={addTask} onMouseDown={(event) => event.stopPropagation()}><label className="todo-quick-context">{state.projects.find((project) => project.id === quickTarget.projectId)?.name}{quickTarget.sectionId ? ` / ${state.sections.find((section) => section.id === quickTarget.sectionId)?.name || ''}` : ''}</label><input autoFocus value={quickTitle} onChange={(event) => setQuickTitle(event.target.value)} placeholder="Task name" aria-label="Task name" /><div className="todo-token-preview"><span>Due date and priority tokens supported</span><code>today p1</code></div><footer><button type="button" className="foundation-secondary" onClick={() => setQuickOpen(false)}>Cancel</button><button type="submit" className="foundation-primary">Add task</button></footer></form></div>}
 
-      {detailTask && <div className="todo-modal-backdrop" role="presentation" onMouseDown={() => setDetailTask(null)}><article className="todo-detail" role="dialog" aria-modal="true" aria-label="Task details" onMouseDown={(event) => event.stopPropagation()}><header><div><span>{detailProject?.name || 'Task'}</span><h2>{detailTask.title}</h2></div><button type="button" onClick={() => setDetailTask(null)} aria-label="Close task"><X size={18} /></button></header><div className="todo-detail-grid"><div className="todo-detail-body"><label><span>Description</span><textarea key={detailTask.id} defaultValue={detailTask.description} onChange={(event) => setDetailTask((current) => current ? { ...current, description: event.target.value } : current)} onBlur={(event) => { if (event.currentTarget.value !== state.tasks.find((task) => task.id === detailTask.id)?.description) updateTask({ description: event.currentTarget.value }); }} placeholder="Add a description" /></label><div className="todo-comment-heading"><strong>Activity</strong><span>{detailTask.comments.length}</span></div><div className="todo-comments">{detailTask.comments.map((item) => <article key={item.id}><span>{item.author.slice(0, 1)}</span><div><strong>{item.author}</strong><p>{item.content}</p><time>{format(new Date(item.createdAt), 'MMM d, h:mm a')}</time></div></article>)}</div><CommentForm onSubmit={addComment} /></div><aside><label><span>Project</span><select value={detailTask.projectId} onChange={(event) => updateTask({ projectId: event.target.value })}><option value="inbox">Inbox</option><option value="work">Work</option><option value="personal">Personal</option><option value="research">Research</option></select></label><label><span>Due date</span><input type="date" value={detailTask.dueDate ? dateKey(detailTask.dueDate) : ''} onChange={(event) => updateTask({ dueDate: event.target.value ? new Date(`${event.target.value}T12:00:00`).toISOString() : null })} /></label><label><span>Priority</span><select value={detailTask.priority} onChange={(event) => updateTask({ priority: Number(event.target.value) as Priority })}><option value="1">P1 · Urgent</option><option value="2">P2 · High</option><option value="3">P3 · Medium</option><option value="4">P4 · Normal</option></select></label><label><span>Assignee</span><select value={detailTask.assignee || ''} onChange={(event) => updateTask({ assignee: event.target.value || null })}><option value="">Unassigned</option><option>Amara</option><option>Jordan</option><option>M. Chen</option></select></label><button type="button" className="todo-delete-action" onClick={() => deleteTask(detailTask.id)}>Delete task</button></aside></div></article></div>}
+      {stageOpen && <div className="todo-modal-backdrop" role="presentation" onMouseDown={() => setStageOpen(false)}><form className="todo-quick-modal" onSubmit={addStage} onMouseDown={(event) => event.stopPropagation()}><label className="todo-quick-context">Add a stage to {state.projects.find((project) => project.id === (selectedProject === 'inbox' ? 'tasks' : selectedProject))?.name}</label><input autoFocus value={stageName} onChange={(event) => setStageName(event.target.value)} placeholder="Stage name" aria-label="Stage name" /><footer><button type="button" className="foundation-secondary" onClick={() => setStageOpen(false)}>Cancel</button><button type="submit" className="foundation-primary">Add stage</button></footer></form></div>}
+
+      {detailTask && <div className="todo-modal-backdrop" role="presentation" onMouseDown={() => setDetailTask(null)}><article className="todo-detail" role="dialog" aria-modal="true" aria-label="Task details" onMouseDown={(event) => event.stopPropagation()}><header><div><span>{detailProject?.name || 'Task'}</span><h2>{detailTask.title}</h2></div><button type="button" onClick={() => setDetailTask(null)} aria-label="Close task"><X size={18} /></button></header><div className="todo-detail-grid"><div className="todo-detail-body"><label><span>Description</span><textarea key={detailTask.id} defaultValue={detailTask.description} onChange={(event) => setDetailTask((current) => current ? { ...current, description: event.target.value } : current)} onBlur={(event) => { if (event.currentTarget.value !== state.tasks.find((task) => task.id === detailTask.id)?.description) updateTask({ description: event.currentTarget.value }); }} placeholder="Add a description" /></label><div className="todo-comment-heading"><strong>Activity</strong><span>{detailTask.comments.length}</span></div><div className="todo-comments">{detailTask.comments.map((item) => <article key={item.id}><span>{item.author.slice(0, 1)}</span><div><strong>{item.author}</strong><p>{item.content}</p><time>{format(new Date(item.createdAt), 'MMM d, h:mm a')}</time></div></article>)}</div><CommentForm onSubmit={addComment} /></div><aside><label><span>Project</span><select value={detailTask.projectId} onChange={(event) => updateTask({ projectId: event.target.value })}>{state.projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label><label><span>Stage</span><select value={detailTask.sectionId || ''} onChange={(event) => updateTask({ sectionId: event.target.value || null })}><option value="">No stage</option>{state.sections.filter((section) => section.projectId === detailTask.projectId).map((section) => <option key={section.id} value={section.id}>{section.name}</option>)}</select></label><label><span>Due date</span><input type="date" value={detailTask.dueDate ? dateKey(detailTask.dueDate) : ''} onChange={(event) => updateTask({ dueDate: event.target.value ? new Date(`${event.target.value}T12:00:00`).toISOString() : null })} /></label><label><span>Priority</span><select value={detailTask.priority} onChange={(event) => updateTask({ priority: Number(event.target.value) as Priority })}><option value="1">P1 · Urgent</option><option value="2">P2 · High</option><option value="3">P3 · Medium</option><option value="4">P4 · Normal</option></select></label><button type="button" className="todo-delete-action" onClick={() => deleteTask(detailTask.id)}>Delete task</button></aside></div></article></div>}
 
       {notice && <button type="button" className="todo-toast" onClick={() => setNotice('')}><Check size={14} />{notice}<X size={13} /></button>}
     </main>

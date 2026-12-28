@@ -43,7 +43,6 @@ export interface Task {
   durationMinutes: number | null;
   recurrenceRule: string | null;
   labelIds: string[];
-  assignee: string | null;
   isCompleted: boolean;
   completedAt: string | null;
   order: number;
@@ -56,6 +55,4 @@ export interface TaskState {
   projects: Project[];
   sections: Section[];
   labels: Label[];
-  karma: number;
-  streak: number;
 }

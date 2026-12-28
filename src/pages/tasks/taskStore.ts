@@ -1,6 +1,8 @@
-import type { Task, TaskState } from './types';
+import type { TaskState } from './types';
 
 export const STORAGE_KEY = 'schaid-todoist-v1';
+const LEGACY_SEEDED_TASK_IDS = new Set(['task-1', 'task-2', 'task-3', 'task-4', 'task-5', 'task-6']);
+const CURRENT_STORAGE_KEY = 'schaid-todoist-v2';
 
 export function isoDate(offset = 0) {
   const date = new Date();
@@ -14,90 +16,57 @@ export function dateKey(value: string | null) {
   return new Date(value).toISOString().slice(0, 10);
 }
 
-export function seedState(): TaskState {
-  const projects = [
-    { id: 'inbox', name: 'Inbox', color: '#818CF8', isFavorite: false, isShared: false },
-    { id: 'work', name: 'Work', color: '#38BDF8', isFavorite: true, isShared: true },
-    { id: 'personal', name: 'Personal', color: '#34D399', isFavorite: true, isShared: false },
-    { id: 'research', name: 'Research', color: '#A78BFA', isFavorite: false, isShared: true },
-  ];
-  const sections = [
-    { id: 'work-backlog', projectId: 'work', name: 'Backlog', isCollapsed: false },
-    { id: 'work-progress', projectId: 'work', name: 'In progress', isCollapsed: false },
-    { id: 'work-done', projectId: 'work', name: 'Completed', isCollapsed: false },
-    { id: 'personal-today', projectId: 'personal', name: 'This week', isCollapsed: false },
-  ];
-  const labels = [
-    { id: 'label-urgent', name: 'urgent', color: '#FB7185' },
-    { id: 'label-work', name: 'work', color: '#38BDF8' },
-    { id: 'label-home', name: 'home', color: '#34D399' },
-  ];
-
-  const tasks: Task[] = [
-    {
-      id: 'task-1', projectId: 'work', sectionId: 'work-progress', parentTaskId: null,
-      title: 'Prepare quarterly strategy review', description: 'Compile key outcomes, open risks, and proposed priorities for the leadership review.',
-      priority: 1, dueDate: isoDate(0), deadline: isoDate(2), durationMinutes: 90,
-      recurrenceRule: null, labelIds: ['label-urgent', 'label-work'], assignee: 'Amara',
-      isCompleted: false, completedAt: null, order: 1, createdAt: isoDate(-12), comments: [
-        { id: 'comment-1', author: 'M. Chen', content: 'Please include the adoption trend from last quarter.', createdAt: isoDate(-1) },
-      ],
-    },
-    {
-      id: 'task-2', projectId: 'work', sectionId: 'work-backlog', parentTaskId: null,
-      title: 'Review product feedback themes', description: 'Cluster recent feedback and identify the strongest product opportunities.',
-      priority: 2, dueDate: isoDate(1), deadline: null, durationMinutes: 45,
-      recurrenceRule: null, labelIds: ['label-work'], assignee: 'Jordan',
-      isCompleted: false, completedAt: null, order: 2, createdAt: isoDate(-8), comments: [],
-    },
-    {
-      id: 'task-3', projectId: 'personal', sectionId: 'personal-today', parentTaskId: null,
-      title: 'Book annual health appointment', description: 'Check available morning appointments for the next two weeks.',
-      priority: 3, dueDate: isoDate(3), deadline: null, durationMinutes: 20,
-      recurrenceRule: null, labelIds: ['label-home'], assignee: null,
-      isCompleted: false, completedAt: null, order: 3, createdAt: isoDate(-5), comments: [],
-    },
-    {
-      id: 'task-4', projectId: 'research', sectionId: null, parentTaskId: null,
-      title: 'Summarize three reference studies', description: 'Capture methodology, sample size, limitations, and relevant findings.',
-      priority: 2, dueDate: isoDate(-1), deadline: isoDate(5), durationMinutes: 60,
-      recurrenceRule: null, labelIds: ['label-work'], assignee: 'Amara',
-      isCompleted: false, completedAt: null, order: 4, createdAt: isoDate(-20), comments: [],
-    },
-    {
-      id: 'task-5', projectId: 'inbox', sectionId: null, parentTaskId: null,
-      title: 'Confirm workshop attendees', description: 'Send the final roster to the event coordinator.',
-      priority: 4, dueDate: null, deadline: null, durationMinutes: null,
-      recurrenceRule: null, labelIds: [], assignee: null,
-      isCompleted: false, completedAt: null, order: 5, createdAt: isoDate(-2), comments: [],
-    },
-    {
-      id: 'task-6', projectId: 'personal', sectionId: 'personal-today', parentTaskId: null,
-      title: 'Plan weekend groceries', description: 'Build a short list for dinner and breakfast supplies.',
-      priority: 4, dueDate: isoDate(-2), deadline: null, durationMinutes: 15,
-      recurrenceRule: 'FREQ=WEEKLY;BYDAY=FR', labelIds: ['label-home'], assignee: null,
-      isCompleted: true, completedAt: isoDate(-2), order: 6, createdAt: isoDate(-9), comments: [],
-    },
-  ];
-
-  return { tasks, projects, sections, labels, karma: 284, streak: 6 };
+export function emptyState(): TaskState {
+  return {
+    tasks: [],
+    projects: [
+      { id: 'inbox', name: 'Inbox', color: '#818CF8', isFavorite: false, isShared: false },
+      { id: 'tasks', name: 'Tasks', color: '#38BDF8', isFavorite: true, isShared: false },
+    ],
+    sections: [
+      { id: 'tasks-todo', projectId: 'tasks', name: 'To do', isCollapsed: false },
+      { id: 'tasks-progress', projectId: 'tasks', name: 'In progress', isCollapsed: false },
+      { id: 'tasks-done', projectId: 'tasks', name: 'Done', isCollapsed: false },
+    ],
+    labels: [],
+  };
 }
 
 export function loadState(): TaskState {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (!stored) return seedState();
-    const parsed = JSON.parse(stored) as TaskState;
-    if (!Array.isArray(parsed.tasks) || !Array.isArray(parsed.projects)) return seedState();
-    return parsed;
+    const stored = localStorage.getItem(CURRENT_STORAGE_KEY);
+    if (stored) {
+      const parsed = JSON.parse(stored) as TaskState;
+      if (Array.isArray(parsed.tasks) && Array.isArray(parsed.projects) && Array.isArray(parsed.sections)) return parsed;
+    }
+
+    const base = emptyState();
+    const legacy = localStorage.getItem(STORAGE_KEY);
+    if (!legacy) return base;
+    const parsed = JSON.parse(legacy) as TaskState;
+    if (!Array.isArray(parsed.tasks)) return base;
+
+    const projectIds = new Set(base.projects.map((project) => project.id));
+    const sectionIds = new Set(base.sections.map((section) => section.id));
+    base.tasks = parsed.tasks
+      .filter((task) => !LEGACY_SEEDED_TASK_IDS.has(task.id))
+      .map((task) => ({
+        ...task,
+        projectId: projectIds.has(task.projectId) ? task.projectId : 'tasks',
+        sectionId: sectionIds.has(task.sectionId || '') ? task.sectionId : null,
+        labelIds: [],
+      }));
+    localStorage.setItem(CURRENT_STORAGE_KEY, JSON.stringify(base));
+    localStorage.removeItem(STORAGE_KEY);
+    return base;
   } catch {
-    return seedState();
+    return emptyState();
   }
 }
 
 export function saveState(state: TaskState) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(CURRENT_STORAGE_KEY, JSON.stringify(state));
   } catch {
     // The UI remains usable in memory when storage is unavailable.
   }
