@@ -9,6 +9,18 @@ import { apiFetch, ApiClientError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import schaidLogo from '../assets/schaid.png';
 
+const demoPassword = 'SchaidDemo2026!';
+const demoAccounts = [
+  { role: 'Platform administrator', email: 'super@schaid.org' },
+  { role: 'Institution administrator', email: 'admin@atu.edu' },
+  { role: 'Department administrator', email: 'department.admin@atu.edu' },
+  { role: 'Lecturer', email: 'lecturer@atu.edu' },
+  { role: 'Basic user', email: 'user@atu.edu' },
+  { role: 'Student', email: 'student@atu.edu' },
+  { role: 'Research supervisor', email: 'supervisor@atu.edu' },
+  { role: 'Researcher', email: 'researcher@atu.edu' },
+];
+
 function Brand() {
   return (
     <Link to="/" className="auth-brand" aria-label="Schaid home">
@@ -45,7 +57,7 @@ export function Login() {
   const navigate = useNavigate();
   const { login } = useAuth();
   const [email, setEmail] = useState('admin@atu.edu');
-  const [password, setPassword] = useState('SchaidDemo2026!');
+  const [password, setPassword] = useState(demoPassword);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -118,8 +130,26 @@ export function Login() {
         <button className="auth-submit" type="submit" disabled={submitting}>
           {submitting ? 'Signing in…' : 'Sign in'} <ArrowRight size={16} />
         </button>
+        <label className="auth-demo-picker">
+          <span>Try a demo role</span>
+          <select
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              setPassword(demoPassword);
+            }}
+          >
+            {demoAccounts.map((account) => (
+              <option key={account.email} value={account.email}>
+                {account.role} — {account.email}
+              </option>
+            ))}
+          </select>
+        </label>
         <p className="auth-help">
-          Demo accounts: admin@atu.edu, lecturer@atu.edu, student@atu.edu (password: SchaidDemo2026!)
+          Shared demo password: <code>{demoPassword}</code>
+          <br />
+          Demo accounts only. Do not use these credentials with production data.
         </p>
       </form>
     </AuthLayout>

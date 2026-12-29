@@ -30,6 +30,36 @@ async function startTestServer() {
     }
     return { server, store, api };
 }
+test('API Acceptance: each demo role has a usable seeded login', async () => {
+    const { server, api } = await startTestServer();
+    const demoAccounts = [
+        { email: 'super@schaid.org', role: 'super_admin' },
+        { email: 'admin@atu.edu', role: 'school_admin' },
+        { email: 'department.admin@atu.edu', role: 'department_admin' },
+        { email: 'lecturer@atu.edu', role: 'lecturer' },
+        { email: 'user@atu.edu', role: 'user' },
+        { email: 'student@atu.edu', role: 'student' },
+        { email: 'supervisor@atu.edu', role: 'research_supervisor' },
+        { email: 'researcher@atu.edu', role: 'researcher' },
+    ];
+    try {
+        for (const account of demoAccounts) {
+            const login = await api('/auth/login', {
+                method: 'POST',
+                body: JSON.stringify({
+                    email: account.email,
+                    password: 'SchaidDemo2026!',
+                    institutionId: 'inst_atu',
+                }),
+            });
+            assert.equal(login.status, 200, `${account.email} should sign in`);
+            assert.ok(login.data.memberships[0].roleKeys.includes(account.role), `${account.email} should have the ${account.role} role`);
+        }
+    }
+    finally {
+        await new Promise((resolve) => server.close(() => resolve()));
+    }
+});
 test('API Acceptance: default user role can access self-service course and attendance routes', async () => {
     const { server, store, api } = await startTestServer();
     try {
