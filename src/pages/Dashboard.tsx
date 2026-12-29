@@ -1,109 +1,234 @@
+import type { ReactNode } from 'react';
 import {
   ArrowRight,
   BarChart3,
+  BookOpen,
   CalendarDays,
-  CircleCheck,
+  CheckSquare,
   ClipboardCheck,
+  FlaskConical,
+  GraduationCap,
+  Landmark,
+  ScanLine,
   Users,
   WalletCards,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../lib/auth';
 
-const metrics = [
-  { label: 'Active students', value: '842', detail: '12 enrolled this month', icon: <Users size={17} /> },
-  { label: 'Academic session', value: '2026/27', detail: 'Semester 1 · 78% elapsed', icon: <CalendarDays size={17} /> },
-  { label: 'Fees collected', value: '74%', detail: 'GH₵ 1.84M of GH₵ 2.48M', icon: <WalletCards size={17} /> },
-  { label: 'Attendance today', value: '91.4%', detail: 'Across 38 active classes', icon: <ClipboardCheck size={17} /> },
-];
-
-const schedule = [
-  { time: '08:30', course: 'CS301 · Database Systems', room: 'LT-202', status: 'In progress' },
-  { time: '10:00', course: 'PHY101 · Mechanics', room: 'Science Hall', status: 'Upcoming' },
-  { time: '12:30', course: 'BUS220 · Management', room: 'Room 14', status: 'Upcoming' },
-];
+interface WorkspaceAction {
+  title: string;
+  description: string;
+  to: string;
+  icon: ReactNode;
+}
 
 export default function Dashboard() {
+  const { user, roleKeys, activeInstitutionId, memberships } = useAuth();
+  const activeMembership = memberships.find((membership) => membership.institutionId === activeInstitutionId);
+  const institutionName = activeMembership?.institution?.name;
+  const firstName = user?.preferredName || user?.name?.trim().split(/\s+/)[0];
+  const hasRole = (...roles: string[]) => roles.some((role) => roleKeys.includes(role));
+  const isPlatformAdmin = user?.isPlatformAdmin || hasRole('super_admin');
+  const isSchoolAdmin = hasRole('school_admin');
+  const isDepartmentAdmin = hasRole('department_admin');
+  const isLecturer = hasRole('lecturer');
+  const isStudent = hasRole('student');
+  const isSupervisor = hasRole('research_supervisor');
+  const isResearcher = hasRole('researcher');
+  const isParent = hasRole('parent');
+  const isClassRep = hasRole('class_rep');
+  const roleLabel = isPlatformAdmin
+    ? 'Platform administrator'
+    : isSchoolAdmin
+      ? 'School administrator'
+      : isDepartmentAdmin
+        ? 'Department administrator'
+        : isLecturer
+          ? 'Lecturer'
+          : isStudent
+            ? 'Student'
+            : isSupervisor
+              ? 'Research supervisor'
+              : isResearcher
+                ? 'Researcher'
+                : isParent
+                  ? 'Parent'
+                  : isClassRep
+                    ? 'Class representative'
+                    : 'Workspace member';
+
+  const actions: WorkspaceAction[] = [];
+
+  if (isPlatformAdmin) {
+    actions.push({
+      title: 'Manage institutions',
+      description: 'Review institution setup and platform administration.',
+      to: '/app/platform/institutions',
+      icon: <Landmark size={18} />,
+    });
+  }
+
+  if (isSchoolAdmin || isDepartmentAdmin) {
+    actions.push({
+      title: 'Academic structure',
+      description: 'Manage the academic organization and course setup.',
+      to: '/app/academic/structure',
+      icon: <GraduationCap size={18} />,
+    });
+    actions.push({
+      title: 'People & admissions',
+      description: 'Continue institution administration and applicant review.',
+      to: isSchoolAdmin ? '/app/admin/admissions' : '/app/admin/users',
+      icon: <Users size={18} />,
+    });
+    actions.push({
+      title: 'Attendance operations',
+      description: 'Review sessions, exceptions, and attendance records.',
+      to: '/app/attendance',
+      icon: <ScanLine size={18} />,
+    });
+    if (isSchoolAdmin) {
+      actions.push({
+        title: 'Finance',
+        description: 'Open fee, payment, and expense workflows.',
+        to: '/app/finance/fees',
+        icon: <WalletCards size={18} />,
+      });
+    }
+  }
+
+  if (isLecturer) {
+    actions.push(
+      {
+        title: 'My courses',
+        description: 'Open course materials and teaching workspaces.',
+        to: '/app/academic/courses',
+        icon: <BookOpen size={18} />,
+      },
+      {
+        title: 'Gradebook',
+        description: 'Review assessment and grading workflows.',
+        to: '/app/academic/grades',
+        icon: <BarChart3 size={18} />,
+      },
+      {
+        title: 'Attendance',
+        description: 'Open class attendance and check-in tools.',
+        to: '/app/attendance',
+        icon: <ClipboardCheck size={18} />,
+      },
+    );
+  }
+
+  if (isStudent || isClassRep) {
+    actions.push(
+      {
+        title: 'Learning workspace',
+        description: 'Continue to course materials and learning activity.',
+        to: '/app/academic/learning',
+        icon: <BookOpen size={18} />,
+      },
+      {
+        title: 'My attendance',
+        description: 'View attendance and check-in options.',
+        to: '/app/attendance',
+        icon: <CalendarDays size={18} />,
+      },
+      {
+        title: 'Student portal',
+        description: 'Open your student workspace.',
+        to: '/app/portals/student',
+        icon: <GraduationCap size={18} />,
+      },
+    );
+  }
+
+  if (isSupervisor || isResearcher) {
+    actions.push({
+      title: 'Research workspace',
+      description: isSupervisor
+        ? 'Continue to assigned research and supervision work.'
+        : 'Continue to your projects, references, and research tasks.',
+      to: '/app/research',
+      icon: <FlaskConical size={18} />,
+    });
+  }
+
+  if (isParent) {
+    actions.push({
+      title: 'Parent portal',
+      description: 'Open the family and student information workspace.',
+      to: '/app/portals/parent',
+      icon: <Users size={18} />,
+    });
+  }
+
+  if (actions.length === 0) {
+    actions.push({
+      title: 'My tasks',
+      description: 'Review the work and follow-ups available in your workspace.',
+      to: '/app/tasks',
+      icon: <CheckSquare size={18} />,
+    });
+  }
+
+  const uniqueActions = actions.filter((action, index) =>
+    actions.findIndex((candidate) => candidate.to === action.to) === index
+  );
+  const firstAction = uniqueActions[0];
+  const greeting = firstName ? `Welcome back, ${firstName}` : 'Your Schaid workspace';
+
   return (
-    <main className="foundation-page">
-      <header className="foundation-header">
+    <main className="foundation-page dashboard-page">
+      <header className="foundation-header dashboard-header">
         <div>
-          <p>Accra Technical University · Academic operations</p>
-          <h1>Good morning, Dr. Amara.</h1>
+          <p className="dashboard-context">
+            <span>{institutionName ?? 'Schaid workspace'}</span>
+            <span aria-hidden="true">/</span>
+            <span>{roleLabel}</span>
+          </p>
+          <h1>{greeting}</h1>
+          <span className="dashboard-intro">Pick up your work from the areas relevant to your role.</span>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <Link className="foundation-secondary" to="/app/attendance/check-in">
-            Mark attendance
+        {firstAction && (
+          <Link className="foundation-primary" to={firstAction.to}>
+            {firstAction.title} <ArrowRight size={15} />
           </Link>
-          <Link className="foundation-primary" to="/app/academic/grades">
-            Open gradebook <ArrowRight size={15} />
-          </Link>
-        </div>
+        )}
       </header>
 
-      <section className="overview-metrics" aria-label="Institution overview">
-        {metrics.map((metric) => (
-          <article className="overview-metric" key={metric.label}>
-            <div className="overview-metric-heading">
-              <span>{metric.label}</span>
-              <span className="overview-metric-icon">{metric.icon}</span>
-            </div>
-            <strong className="overview-metric-value">{metric.value}</strong>
-            <div className="overview-metric-detail"><span>{metric.detail}</span></div>
-          </article>
-        ))}
+      <section className="dashboard-section" aria-labelledby="dashboard-shortcuts-title">
+        <div className="dashboard-section-heading">
+          <div>
+            <p className="overview-eyebrow">Your workspace</p>
+            <h2 id="dashboard-shortcuts-title">Quick access</h2>
+          </div>
+          <Link className="dashboard-all-tasks" to="/app/tasks">
+            View my tasks <ArrowRight size={14} />
+          </Link>
+        </div>
+        <div className="dashboard-action-grid">
+          {uniqueActions.map((action) => (
+            <Link className="dashboard-action-card" key={action.to} to={action.to}>
+              <span className="dashboard-action-icon" aria-hidden="true">{action.icon}</span>
+              <span className="dashboard-action-copy">
+                <strong>{action.title}</strong>
+                <span>{action.description}</span>
+              </span>
+              <ArrowRight className="dashboard-action-arrow" size={16} aria-hidden="true" />
+            </Link>
+          ))}
+        </div>
       </section>
 
-      <section className="overview-primary-grid" style={{ marginTop: 16 }} aria-label="Foundation activity">
-        <article className="foundation-panel">
-          <div className="overview-panel-heading">
-            <div><p className="overview-eyebrow">Today's schedule</p><h2>Teaching timetable</h2></div>
-          </div>
-          <div style={{ padding: '4px 16px' }}>
-            {schedule.map((item) => (
-              <div
-                key={item.time}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '62px minmax(0, 1fr) 110px',
-                  alignItems: 'center',
-                  gap: 12,
-                  minHeight: 58,
-                  borderBottom: '1px solid var(--border)',
-                }}
-              >
-                <time style={{ color: 'var(--text-secondary)', fontSize: 12, fontWeight: 600 }}>{item.time}</time>
-                <div>
-                  <strong style={{ display: 'block', fontSize: 12 }}>{item.course}</strong>
-                  <small style={{ color: 'var(--text-muted)', fontSize: 11 }}>{item.room}</small>
-                </div>
-                <span className={`status-badge ${item.status === 'In progress' ? 'status-active' : 'status-pending'}`}>{item.status}</span>
-              </div>
-            ))}
-          </div>
-        </article>
-
-        <article className="foundation-panel">
-          <div className="overview-panel-heading">
-            <div><p className="overview-eyebrow">Operational alerts</p><h2>Needs attention</h2></div>
-            <BarChart3 size={16} style={{ color: 'var(--text-muted)' }} />
-          </div>
-          <div style={{ display: 'grid', gap: 10, padding: 16 }}>
-            {[
-              ['8', 'Students below 75% attendance', '/app/attendance/sessions'],
-              ['3', 'Assessment sheets awaiting approval', '/app/academic/grades'],
-              ['14', 'Unreconciled fee payments', '/app/finance/payments'],
-            ].map(([count, label, to]) => (
-              <Link key={label} to={to} style={{ display: 'grid', gridTemplateColumns: '34px minmax(0, 1fr) 16px', alignItems: 'center', gap: 10, color: 'var(--text-secondary)', fontSize: 12 }}>
-                <span style={{ width: 34, height: 34, display: 'grid', placeItems: 'center', borderRadius: 8, background: 'var(--amber-glow)', color: 'var(--amber-400)', fontWeight: 700 }}>{count}</span>
-                <span>{label}</span>
-                <ArrowRight size={14} />
-              </Link>
-            ))}
-            <div style={{ marginTop: 4, borderTop: '1px solid var(--border)', paddingTop: 12, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--emerald-400)', fontSize: 11 }}>
-              <CircleCheck size={14} /> All tenant and audit checks passing
-            </div>
-          </div>
-        </article>
+      <section className="dashboard-note" aria-label="Workspace guidance">
+        <div className="dashboard-note-icon" aria-hidden="true"><CheckSquare size={18} /></div>
+        <div>
+          <strong>Start with your next task</strong>
+          <p>Use the navigation to move between your courses, records, and institution tools. Available actions depend on your assigned role.</p>
+        </div>
+        <Link to="/app/tasks" aria-label="Open my tasks"><ArrowRight size={17} /></Link>
       </section>
     </main>
   );
