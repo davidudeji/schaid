@@ -328,7 +328,7 @@ export function ConfirmPasswordReset() {
 
 export function Profile() {
   const { user, refreshMe } = useAuth();
-  const [name, setName] = useState(user?.name ?? 'Dr. Amara Osei');
+  const [name, setName] = useState(user?.name ?? 'David Udeji');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [timeZone, setTimeZone] = useState(user?.timeZone ?? 'Africa/Accra');
   const [saved, setSaved] = useState('');
@@ -359,7 +359,7 @@ export function Profile() {
       <div className="profile-grid">
         <section className="foundation-panel profile-card">
           <div className="profile-avatar">{initials}</div>
-          <h2>{user?.name ?? 'Dr. Amara Osei'}</h2>
+          <h2>{user?.name ?? 'David Udeji'}</h2>
           <p>{user?.email ?? 'admin@atu.edu'}</p>
           <span className="status-badge status-active">Active</span>
         </section>

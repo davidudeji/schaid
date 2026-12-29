@@ -604,7 +604,7 @@ export function createSeededStore(): SchaidStore {
     {
       id: 'usr_admin',
       email: 'admin@atu.edu',
-      name: 'Dr. Amara Osei',
+      name: 'David Udeji',
       timeZone: 'Africa/Accra',
       isPlatformAdmin: false,
       passwordHash: demoPassHash,

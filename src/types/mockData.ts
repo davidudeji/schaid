@@ -25,7 +25,7 @@ const avatarColors = [
 const c = (i: number) => avatarColors[i % avatarColors.length];
 
 export const users: User[] = [
-  { id:'u1', name:'Dr. Amara Osei', email:'a.osei@schaid.edu', role:'admin', department:'Administration', avatarInitials:'AO', avatarColor:c(0), status:'active', joinedAt:'2021-03-10' },
+  { id:'u1', name:'David Udeji', email:'a.osei@schaid.edu', role:'admin', department:'Administration', avatarInitials:'DU', avatarColor:c(0), status:'active', joinedAt:'2021-03-10' },
   { id:'u2', name:'Prof. Kweku Mensah', email:'k.mensah@schaid.edu', role:'lecturer', department:'Computer Science', avatarInitials:'KM', avatarColor:c(1), status:'active', joinedAt:'2019-08-15' },
   { id:'u3', name:'Zara Ibrahim', email:'z.ibrahim@schaid.edu', role:'student', department:'Engineering', avatarInitials:'ZI', avatarColor:c(2), status:'active', joinedAt:'2023-09-01' },
   { id:'u4', name:'Felix Boateng', email:'f.boateng@schaid.edu', role:'student', department:'Business', avatarInitials:'FB', avatarColor:c(3), status:'active', joinedAt:'2022-09-01' },
@@ -132,12 +132,12 @@ export const transactions: Transaction[] = [
 ];
 
 export const expenses: Expense[] = [
-  { id:'exp1', description:'Monthly Electricity Bill', category:'utilities', amount:4200, date:'2026-09-01', approvedBy:'Dr. Amara Osei', status:'approved' },
-  { id:'exp2', description:'Vendor: Lab Chemical Supplies', category:'vendor', amount:8500, date:'2026-08-28', approvedBy:'Dr. Amara Osei', status:'approved' },
+  { id:'exp1', description:'Monthly Electricity Bill', category:'utilities', amount:4200, date:'2026-09-01', approvedBy:'David Udeji', status:'approved' },
+  { id:'exp2', description:'Vendor: Lab Chemical Supplies', category:'vendor', amount:8500, date:'2026-08-28', approvedBy:'David Udeji', status:'approved' },
   { id:'exp3', description:'IT Equipment Maintenance', category:'maintenance', amount:2100, date:'2026-08-20', approvedBy:'Mr. Kofi Asante', status:'approved' },
   { id:'exp4', description:'Office Stationery Restock', category:'supplies', amount:650, date:'2026-08-15', approvedBy:'Ms. Akua Darko', status:'pending' },
-  { id:'exp5', description:'September Adjunct Salaries', category:'salaries', amount:12600, date:'2026-09-03', approvedBy:'Dr. Amara Osei', status:'pending' },
-  { id:'exp6', description:'Internet & Telecoms', category:'utilities', amount:1800, date:'2026-09-01', approvedBy:'Dr. Amara Osei', status:'approved' },
+  { id:'exp5', description:'September Adjunct Salaries', category:'salaries', amount:12600, date:'2026-09-03', approvedBy:'David Udeji', status:'pending' },
+  { id:'exp6', description:'Internet & Telecoms', category:'utilities', amount:1800, date:'2026-09-01', approvedBy:'David Udeji', status:'approved' },
 ];
 
 export const notifications: Notification[] = [

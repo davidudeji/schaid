@@ -23,16 +23,13 @@ export default function LandingPage() {
           </Link>
 
           <div className="brand-nav-links">
-            <Link className="brand-nav-link" to="/app/academic/structure">Academics</Link>
-            <Link className="brand-nav-link" to="/app/academic/learning">Learning</Link>
-            <Link className="brand-nav-link" to="/app/research">Research</Link>
-            <Link className="brand-nav-link" to="/app/audit">Audit</Link>
+            <a className="brand-nav-link" href="#capabilities">Platform</a>
+            <a className="brand-nav-link" href="#architecture">Architecture</a>
           </div>
 
           <div className="brand-nav-actions">
-            <Link className="brand-btn-outline" to="/login">Sign in</Link>
-            <Link className="brand-btn-primary" to="/choose-institution">
-              Request workspace <ArrowRight size={15} />
+            <Link className="brand-btn-primary" to="/login">
+              Sign in <ArrowRight size={15} />
             </Link>
           </div>
         </div>
@@ -55,9 +52,9 @@ export default function LandingPage() {
               <Link className="brand-btn-primary" to="/login">
                 Open Schaid <ArrowRight size={15} />
               </Link>
-              <Link className="brand-btn-secondary" to="/app">
+              <a className="brand-btn-secondary" href="#capabilities">
                 View platform
-              </Link>
+              </a>
             </div>
           </div>
 
@@ -68,7 +65,7 @@ export default function LandingPage() {
             </div>
             <div className="brand-preview-content">
               <div className="brand-preview-heading">
-                <div><span>Institution overview</span><strong>Good morning, Dr. Amara</strong></div>
+                <div><span>Institution overview</span><strong>Good morning, David</strong></div>
                 <span className="brand-preview-status"><CircleCheck size={13} /> Systems ready</span>
               </div>
               <div className="brand-preview-metrics">
@@ -95,7 +92,7 @@ export default function LandingPage() {
         </div>
       </header>
 
-      <section className="brand-section" aria-labelledby="capabilities-heading">
+      <section className="brand-section" id="capabilities" aria-labelledby="capabilities-heading">
         <div className="brand-section-head">
           <span>Core Capabilities</span>
           <h2 id="capabilities-heading">Built for institutional governance</h2>
@@ -146,7 +143,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="brand-navy-band" aria-labelledby="phases-heading">
+      <section className="brand-navy-band" id="architecture" aria-labelledby="phases-heading">
         <div className="brand-section" style={{ padding: 0 }}>
           <div className="brand-section-head">
             <span>Architecture</span>

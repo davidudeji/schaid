@@ -202,6 +202,18 @@ html, body {
   color: var(--color-primary);
 }
 
+.brand-nav-link:focus-visible,
+.brand-nav-actions a:focus-visible,
+.brand-hero-actions a:focus-visible {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+.brand-section[id],
+.brand-navy-band[id] {
+  scroll-margin-top: 84px;
+}
+
 .brand-nav-actions {
   display: flex;
   align-items: center;
@@ -786,12 +798,8 @@ html, body {
 }
 
 @media (max-width: 640px) {
-  .brand-nav-actions .brand-btn-outline {
-    display: none;
-  }
-
   .brand-nav-actions .brand-btn-primary {
-    min-height: 38px;
+    min-height: 44px;
     padding: 8px 12px;
   }
 

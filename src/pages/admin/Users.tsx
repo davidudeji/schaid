@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Plus, Search, ShieldCheck, UserRound, X } from 'lucide-react';
 
 const people = [
-  { name: 'Dr. Amara Osei', email: 'amara.osei@atu.edu.gh', roles: ['School Administrator'], status: 'Active' },
+  { name: 'David Udeji', email: 'amara.osei@atu.edu.gh', roles: ['School Administrator'], status: 'Active' },
   { name: 'Efua Darko', email: 'efua.darko@atu.edu.gh', roles: ['Department Administrator'], status: 'Active' },
   { name: 'Nana Akua Mensah', email: 'nana.akua@atu.edu.gh', roles: ['Lecturer', 'Researcher'], status: 'Active' },
   { name: 'Kofi Asante', email: 'kofi.asante@atu.edu.gh', roles: ['Student'], status: 'Active' },
