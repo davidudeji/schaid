@@ -58,7 +58,11 @@ export function Login() {
       await login(email, password);
       navigate('/choose-institution');
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Unable to sign in.');
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Unable to reach the sign-in service. Check that the API is running, then try again.',
+      );
     } finally {
       setSubmitting(false);
     }
