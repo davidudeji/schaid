@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiError, notFound } from '../errors.js';
 import { getRequestId, pushNotification, recordAudit, requireAnyPerm, requireAuthMiddleware, requirePerm, requireTenant, } from '../context.js';
 import { computeClassStatistics, computeFinalGrade, validateComponentWeights, validateScoreRange, } from '../domain/rules.js';
+import { gradeForScore } from '../domain/academicPolicy.js';
 import { neutralizeCsvCell } from '../domain/security.js';
 import { extractTextFromDocument } from '../domain/textExtractor.js';
 export function createLmsTeachRouter(store) {
@@ -841,7 +842,11 @@ export function createLmsTeachRouter(store) {
             const componentIds = new Set(components.map((c) => c.id));
             let scores = store.gradeScores.filter((s) => componentIds.has(s.componentId));
             if (!isTeacher) {
-                scores = scores.filter((s) => s.studentId === request.appAuth.membershipId && s.status !== 'DRAFT');
+                const senateApproved = store.academicResults.some((result) => result.institutionId === cls.institutionId
+                    && result.membershipId === request.appAuth.membershipId && result.courseId === cls.courseId
+                    && result.workflowStatus === 'SENATE_APPROVED');
+                scores = scores.filter((score) => score.studentId === request.appAuth.membershipId
+                    && (score.status === 'PUBLISHED' || (score.status === 'FINALIZED' && senateApproved)));
             }
             response.json({ components, scores });
         }
@@ -855,6 +860,9 @@ export function createLmsTeachRouter(store) {
             if (!component)
                 throw notFound(getRequestId(request));
             assertClassAccess(request, component.classId, 'teach');
+            if (store.gradeSheets.some((sheet) => sheet.classId === component.classId && sheet.workflowStatus !== 'DRAFT')) {
+                throw new ApiError(409, 'GRADE_LOCKED', 'Submitted grade sheets can only be changed through an approved amendment request.');
+            }
             const input = z.object({
                 studentId: z.string().min(1),
                 marker: z.enum(['NUMERIC', 'ABSENT', 'EXCUSED']).default('NUMERIC'),
@@ -896,17 +904,41 @@ export function createLmsTeachRouter(store) {
             next(error);
         }
     });
-    router.post('/teach/classes/:classId/finalize-grades', requireAuth, requireTenant, requirePerm('teach.manage'), (request, response, next) => {
+    router.post(['/teach/classes/:classId/finalize-grades', '/lecturer/courses/:allocationId/grades/submit'], requireAuth, requireTenant, requirePerm('teach.manage'), (request, response, next) => {
         try {
-            const cls = assertClassAccess(request, String(request.params.classId), 'teach');
+            let classId = request.params.classId ? String(request.params.classId) : '';
+            if (!classId && request.params.allocationId) {
+                const allocation = store.allocations.find((item) => item.id === request.params.allocationId
+                    && item.institutionId === request.appAuth.institutionId
+                    && item.membershipId === request.appAuth.membershipId);
+                if (!allocation)
+                    throw notFound(getRequestId(request));
+                classId = allocation.classId;
+            }
+            if (!classId)
+                throw notFound(getRequestId(request));
+            const cls = assertClassAccess(request, classId, 'teach');
             const institution = store.institutions.find((i) => i.id === cls.institutionId);
             const components = store.assessmentComponents.filter((c) => c.classId === cls.id);
+            const currentSheet = store.gradeSheets.find((sheet) => sheet.institutionId === cls.institutionId && sheet.classId === cls.id);
+            if (currentSheet && currentSheet.workflowStatus !== 'DRAFT') {
+                throw new ApiError(409, 'GRADE_SHEET_ALREADY_SUBMITTED', 'This grade sheet has already been submitted.');
+            }
             const weightCheck = validateComponentWeights(components);
             if (!weightCheck.valid) {
                 throw new ApiError(409, 'INVALID_WEIGHTS', `Component weights total ${weightCheck.total}; required total is 100.`);
             }
+            const namedExamComponents = components.filter((component) => /exam|final/i.test(component.name));
+            const examComponents = namedExamComponents.length > 0 ? namedExamComponents : components.slice(-1);
+            const caComponents = components.filter((component) => !examComponents.includes(component));
+            const caWeight = caComponents.reduce((sum, component) => sum + component.weightPercent, 0);
+            const examWeight = examComponents.reduce((sum, component) => sum + component.weightPercent, 0);
+            const caPolicy = institution.academicPolicy.continuousAssessmentPercent;
+            if (Math.abs(caWeight - caPolicy) > 0.001 || Math.abs(examWeight - (100 - caPolicy)) > 0.001) {
+                throw new ApiError(409, 'INVALID_ASSESSMENT_SPLIT', `Assessment weights must be ${caPolicy}% CA and ${100 - caPolicy}% exam.`);
+            }
             const enrolled = store.enrollments.filter((e) => e.classId === cls.id && e.status === 'ENROLLED');
-            const results = [];
+            const pendingResults = [];
             for (const enr of enrolled) {
                 const studentScores = components.map((comp) => {
                     const found = store.gradeScores.find((s) => s.componentId === comp.id && s.studentId === enr.membershipId);
@@ -920,14 +952,69 @@ export function createLmsTeachRouter(store) {
                 if (!computed.ok) {
                     throw new ApiError(409, 'FINALIZATION_BLOCKED', computed.reason);
                 }
-                results.push({ studentId: enr.membershipId, ...computed });
+                const mapped = gradeForScore(institution.academicPolicy, computed.finalScore);
+                pendingResults.push({
+                    studentId: enr.membershipId,
+                    score: computed.finalScore,
+                    grade: mapped.grade,
+                    gradePoint: mapped.gradePoint,
+                });
             }
+            const workflowStatus = institution.academicPolicy.requireHodApproval
+                ? 'SUBMITTED'
+                : institution.academicPolicy.requireSenateApproval ? 'HOD_APPROVED' : 'SENATE_APPROVED';
+            const now = new Date().toISOString();
+            const sheet = currentSheet ?? {
+                id: `grs_${randomUUID().slice(0, 8)}`,
+                institutionId: cls.institutionId,
+                classId: cls.id,
+                workflowStatus: 'DRAFT',
+            };
+            sheet.workflowStatus = workflowStatus;
+            sheet.submittedById = request.appAuth.userId;
+            sheet.submittedAt = now;
+            if (!institution.academicPolicy.requireHodApproval) {
+                sheet.hodApprovedById = request.appAuth.userId;
+                sheet.hodApprovedAt = now;
+            }
+            if (!institution.academicPolicy.requireSenateApproval) {
+                sheet.senateApprovedById = request.appAuth.userId;
+                sheet.senateApprovedAt = now;
+            }
+            if (!currentSheet)
+                store.gradeSheets.push(sheet);
             for (const comp of components) {
                 for (const score of store.gradeScores.filter((s) => s.componentId === comp.id)) {
                     score.status = 'FINALIZED';
                 }
             }
-            response.json({ finalized: true, results });
+            const semester = store.semesters.find((item) => item.id === cls.semesterId);
+            if (!semester)
+                throw notFound(getRequestId(request));
+            for (const result of pendingResults) {
+                store.academicResults.push({
+                    id: `res_${randomUUID().slice(0, 8)}`,
+                    institutionId: cls.institutionId,
+                    membershipId: result.studentId,
+                    courseId: cls.courseId,
+                    sessionId: semester.sessionId,
+                    score: result.score,
+                    grade: result.grade,
+                    gradePoint: result.gradePoint,
+                    workflowStatus,
+                    createdAt: now,
+                });
+            }
+            recordAudit(store, {
+                institutionId: cls.institutionId,
+                actorId: request.appAuth.userId,
+                action: 'GRADE_SHEET_SUBMITTED',
+                entityType: 'GradeSheet',
+                entityId: sheet.id,
+                requestId: getRequestId(request),
+                summary: { classId: cls.id, workflowStatus, studentCount: pendingResults.length },
+            });
+            response.json({ finalized: true, workflowStatus, results: pendingResults });
         }
         catch (error) {
             next(error);
@@ -946,31 +1033,37 @@ export function createLmsTeachRouter(store) {
             if (!validateScoreRange(input.numericScore, component.maxScore)) {
                 throw new ApiError(400, 'SCORE_OUT_OF_RANGE', `Score must be between 0 and ${component.maxScore}.`);
             }
-            const oldScore = score.numericScore;
-            score.numericScore = input.numericScore;
-            score.marker = 'NUMERIC';
-            score.overrideReason = input.reason;
-            const studentMem = store.memberships.find((m) => m.id === score.studentId);
-            if (studentMem) {
-                pushNotification(store, {
-                    institutionId: score.institutionId,
-                    userId: studentMem.userId,
-                    category: 'grade',
-                    title: 'Grade updated by administrator',
-                    body: `${component.name} score updated to ${input.numericScore}/${component.maxScore}.`,
-                });
+            if (score.status !== 'FINALIZED') {
+                throw new ApiError(409, 'GRADE_NOT_LOCKED', 'Only submitted grades may be amended through this workflow.');
             }
+            const classOffering = store.classes.find((item) => item.id === component.classId);
+            if (!classOffering)
+                throw notFound(getRequestId(request));
+            const amendment = {
+                id: `gam_${randomUUID().slice(0, 8)}`,
+                institutionId: score.institutionId,
+                classId: classOffering.id,
+                scoreId: score.id,
+                requestedById: request.appAuth.userId,
+                oldMarker: score.marker,
+                oldScore: score.numericScore,
+                newScore: input.numericScore,
+                reason: input.reason,
+                status: 'PENDING',
+                createdAt: new Date().toISOString(),
+            };
+            store.gradeAmendments.push(amendment);
             recordAudit(store, {
                 institutionId: score.institutionId,
                 actorId: request.appAuth.userId,
-                action: 'GRADE_OVERRIDE',
-                entityType: 'GradeScore',
-                entityId: score.id,
+                action: 'GRADE_AMENDMENT_REQUESTED',
+                entityType: 'GradeAmendment',
+                entityId: amendment.id,
                 requestId: getRequestId(request),
                 reason: input.reason,
-                summary: { studentId: score.studentId, oldValue: oldScore, newValue: input.numericScore },
+                summary: { studentId: score.studentId, scoreId: score.id, oldValue: score.numericScore, newValue: input.numericScore },
             });
-            response.json({ score });
+            response.status(201).json({ amendment });
         }
         catch (error) {
             next(error);

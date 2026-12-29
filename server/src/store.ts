@@ -7,6 +7,7 @@ import {
   type AttendancePolicy,
   type LocationVerificationStatus,
 } from './domain/geolocation.js';
+import { getAcademicPolicy, type AcademicPolicy } from './domain/academicPolicy.js';
 
 export type InstitutionStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
 export type MembershipStatus = 'INVITED' | 'ACTIVE' | 'INACTIVE' | 'EXPIRED';
@@ -33,6 +34,7 @@ export interface InstitutionRecord {
   status: InstitutionStatus;
   absentPolicy: AbsentPolicy;
   attendancePolicy: AttendancePolicy;
+  academicPolicy: AcademicPolicy;
   createdAt: string;
 }
 
@@ -43,6 +45,8 @@ export interface MembershipRecord {
   status: MembershipStatus;
   roleKeys: string[];
   departmentIds?: string[];
+  studentNumber?: string;
+  level?: number;
   joinedAt: string;
 }
 
@@ -317,6 +321,11 @@ export interface SchaidStore {
     credits: number;
     description?: string;
     gradeLevel?: string;
+    level?: number;
+    semester?: string;
+    courseType?: 'CORE' | 'ELECTIVE' | 'GENERAL';
+    prerequisiteCourseId?: string;
+    isActive?: boolean;
     archivedAt?: string;
   }>;
   classes: Array<{
@@ -329,7 +338,89 @@ export interface SchaidStore {
     status: 'DRAFT' | 'OPEN_FOR_ENROLLMENT' | 'RUNNING' | 'CLOSED';
   }>;
   allocations: Array<{ id: string; institutionId: string; classId: string; membershipId: string }>;
-  enrollments: Array<{ id: string; institutionId: string; classId: string; membershipId: string; status: 'ENROLLED' | 'WITHDRAWN' | 'COMPLETED'; enrolledAt: string }>;
+  enrollments: Array<{
+    id: string;
+    institutionId: string;
+    classId: string;
+    membershipId: string;
+    status: 'PENDING_APPROVAL' | 'ENROLLED' | 'WITHDRAWN' | 'DROPPED' | 'COMPLETED';
+    enrolledAt: string;
+    waiverReason?: string;
+    waivedById?: string;
+  }>;
+  studentFeeAccounts: Array<{
+    institutionId: string;
+    membershipId: string;
+    sessionId: string;
+    totalDue: number;
+    amountPaid: number;
+    updatedAt: string;
+  }>;
+  creditWaivers: Array<{
+    id: string;
+    institutionId: string;
+    membershipId: string;
+    sessionId: string;
+    maxCredits: number;
+    reason: string;
+    approvedById: string;
+    createdAt: string;
+  }>;
+  courseChangeRequests: Array<{
+    id: string;
+    institutionId: string;
+    membershipId: string;
+    academicSessionId: string;
+    semesterId: string;
+    addClassIds: string[];
+    dropEnrollmentIds: string[];
+    reason: string;
+    status: 'PENDING' | 'APPROVED' | 'REJECTED';
+    requestedAt: string;
+    decidedById?: string;
+    decidedAt?: string;
+    decisionReason?: string;
+  }>;
+  academicResults: Array<{
+    id: string;
+    institutionId: string;
+    membershipId: string;
+    courseId: string;
+    sessionId: string;
+    score: number;
+    grade: string;
+    gradePoint: number;
+    workflowStatus: 'SUBMITTED' | 'HOD_APPROVED' | 'SENATE_APPROVED';
+    createdAt: string;
+  }>;
+  gradeSheets: Array<{
+    id: string;
+    institutionId: string;
+    classId: string;
+    workflowStatus: 'DRAFT' | 'SUBMITTED' | 'HOD_APPROVED' | 'SENATE_APPROVED';
+    submittedById?: string;
+    submittedAt?: string;
+    hodApprovedById?: string;
+    hodApprovedAt?: string;
+    senateApprovedById?: string;
+    senateApprovedAt?: string;
+  }>;
+  gradeAmendments: Array<{
+    id: string;
+    institutionId: string;
+    classId: string;
+    scoreId: string;
+    requestedById: string;
+    oldMarker: 'NUMERIC' | 'ABSENT' | 'EXCUSED';
+    oldScore: number | null;
+    newScore: number;
+    reason: string;
+    status: 'PENDING' | 'APPROVED' | 'REJECTED';
+    createdAt: string;
+    decidedById?: string;
+    decidedAt?: string;
+    decisionReason?: string;
+  }>;
   timetableSlots: Array<{
     id: string;
     institutionId: string;
@@ -576,6 +667,7 @@ export function createSeededStore(): SchaidStore {
     status: 'ACTIVE',
     absentPolicy: 'ZERO',
     attendancePolicy: { ...DEFAULT_ATTENDANCE_POLICY },
+    academicPolicy: getAcademicPolicy(),
     createdAt: '2026-09-01T08:00:00.000Z',
   };
 
@@ -588,6 +680,7 @@ export function createSeededStore(): SchaidStore {
     status: 'ACTIVE',
     absentPolicy: 'UNRESOLVED',
     attendancePolicy: { ...DEFAULT_ATTENDANCE_POLICY },
+    academicPolicy: getAcademicPolicy(),
     createdAt: '2026-09-02T08:00:00.000Z',
   };
 
@@ -661,6 +754,8 @@ export function createSeededStore(): SchaidStore {
       userId: 'usr_student',
       status: 'ACTIVE',
       roleKeys: ['student', 'researcher'],
+      studentNumber: 'ATU-2026-001',
+      level: 300,
       joinedAt: '2026-09-01T10:00:00.000Z',
     },
   ];
@@ -789,6 +884,10 @@ export function createSeededStore(): SchaidStore {
         code: 'CS-301',
         title: 'Distributed Institutional Systems',
         credits: 3,
+        level: 300,
+        semester: 'FIRST',
+        courseType: 'CORE',
+        isActive: true,
         gradeLevel: 'Level 300',
         description: 'Design and implementation of multi-tenant academic architectures, data isolation patterns, and resilient distributed services.',
       },
@@ -799,6 +898,10 @@ export function createSeededStore(): SchaidStore {
         code: 'PHY-101',
         title: 'Mechanics & Thermodynamics',
         credits: 3,
+        level: 100,
+        semester: 'FIRST',
+        courseType: 'CORE',
+        isActive: true,
         gradeLevel: 'Level 100',
         description: 'Foundational Newtonian mechanics, conservation laws, heat transfer, and thermodynamic cycles.',
       },
@@ -813,6 +916,14 @@ export function createSeededStore(): SchaidStore {
     enrollments: [
       { id: 'enr_1', institutionId: 'inst_atu', classId: 'cls_cs301_a', membershipId: 'mem_student_atu', status: 'ENROLLED', enrolledAt: '2026-09-05T10:00:00.000Z' },
     ],
+    studentFeeAccounts: [
+      { institutionId: 'inst_atu', membershipId: 'mem_student_atu', sessionId: 'ses_2026', totalDue: 7000, amountPaid: 7000, updatedAt: '2026-09-05T10:00:00.000Z' },
+    ],
+    creditWaivers: [],
+    courseChangeRequests: [],
+    academicResults: [],
+    gradeSheets: [],
+    gradeAmendments: [],
     timetableSlots: [
       {
         id: 'tt_1',

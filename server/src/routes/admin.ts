@@ -161,14 +161,23 @@ export function createAdminRouter(store: SchaidStore): Router {
       const input = z.object({
         code: z.string().trim().min(2).max(20),
         title: z.string().trim().min(2).max(160),
-        credits: z.number().int().min(1).max(30),
+        credits: z.number().int().min(1).max(6),
         departmentId: z.string().optional(),
         description: z.string().trim().max(1000).optional(),
         gradeLevel: z.string().trim().max(40).optional(),
+        level: z.number().int().min(100).max(900).optional(),
+        semester: z.enum(['FIRST', 'SECOND']).optional(),
+        courseType: z.enum(['CORE', 'ELECTIVE', 'GENERAL']).optional(),
+        prerequisiteCourseId: z.string().optional(),
+        isActive: z.boolean().default(true),
       }).parse(request.body);
       const institutionId = request.appAuth!.institutionId!;
       if (store.courses.some((c) => c.institutionId === institutionId && c.code.toLowerCase() === input.code.toLowerCase())) {
         throw new ApiError(409, 'DUPLICATE_COURSE_CODE', 'Course code already exists in this institution.');
+      }
+      if (input.prerequisiteCourseId
+        && !store.courses.some((course) => course.id === input.prerequisiteCourseId && course.institutionId === institutionId)) {
+        throw notFound(getRequestId(request));
       }
       const course = { id: `crs_${randomUUID().slice(0, 8)}`, institutionId, ...input };
       store.courses.push(course);

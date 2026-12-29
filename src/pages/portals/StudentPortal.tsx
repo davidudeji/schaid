@@ -1,4 +1,5 @@
 import { Monitor, BookOpen, CreditCard, BarChart2, CalendarDays, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { students, courses, feeInvoices, grades, timetable } from '../../types/mockData';
 
 export default function StudentPortal() {
@@ -18,6 +19,7 @@ export default function StudentPortal() {
           <Monitor size={12} />
           {student.matricNo}
         </span>
+        <Link className="foundation-primary" to="/app/academic/registration">Register courses</Link>
       </div>
 
       {/* Student card */}

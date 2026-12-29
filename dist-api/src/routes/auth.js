@@ -6,6 +6,7 @@ import { generateOpaqueToken, hashPassword, hashToken, signDownloadUrl, validate
 import { getJwtSecret, getRequestId, issueAccessToken, pushNotification, recordAudit, requireAuthMiddleware, requirePerm, requireTenant, } from '../context.js';
 import { getPermissionsForRoles } from '../store.js';
 import { DEFAULT_ATTENDANCE_POLICY } from '../domain/geolocation.js';
+import { getAcademicPolicy } from '../domain/academicPolicy.js';
 export function createAuthRouter(store) {
     const router = Router();
     const requireAuth = requireAuthMiddleware(store);
@@ -413,6 +414,7 @@ export function createAuthRouter(store) {
                 status: 'ACTIVE',
                 absentPolicy: 'UNRESOLVED',
                 attendancePolicy: { ...DEFAULT_ATTENDANCE_POLICY },
+                academicPolicy: getAcademicPolicy(),
                 createdAt: new Date().toISOString(),
             };
             store.institutions.push(institution);

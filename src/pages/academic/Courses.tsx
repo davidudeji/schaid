@@ -14,6 +14,8 @@ interface CourseItem {
   enrolledCount: number;
   semester: string;
   gradeLevel: string;
+  courseType: 'CORE' | 'ELECTIVE' | 'GENERAL';
+  prerequisiteCourseId?: string;
   description: string;
   status: 'active' | 'completed' | 'upcoming' | 'archived';
 }
@@ -21,6 +23,7 @@ interface CourseItem {
 const initialCourses: CourseItem[] = seedCourses.map((c, idx) => ({
   ...c,
   gradeLevel: idx % 2 === 0 ? 'Level 300' : 'Level 200',
+  courseType: 'CORE',
   description: `${c.title} — core curriculum covering foundational theory, practical labs, and semester assessments.`,
 }));
 
@@ -36,7 +39,7 @@ export default function Courses() {
   useEffect(() => {
     if (!getStoredToken()) return;
     let cancelled = false;
-    apiFetch<{ items: Array<{ id: string; code: string; title: string; credits: number; description?: string; gradeLevel?: string; archivedAt?: string }> }>('/admin/courses')
+    apiFetch<{ items: Array<{ id: string; code: string; title: string; credits: number; description?: string; gradeLevel?: string; courseType?: 'CORE' | 'ELECTIVE' | 'GENERAL'; prerequisiteCourseId?: string; archivedAt?: string }> }>('/admin/courses')
       .then((res) => {
         if (cancelled || !res.items.length) return;
         setCourseList(
@@ -50,6 +53,8 @@ export default function Courses() {
             enrolledCount: 24,
             semester: '2026/2027 Sem 1',
             gradeLevel: item.gradeLevel ?? 'Level 300',
+            courseType: item.courseType ?? 'CORE',
+            prerequisiteCourseId: item.prerequisiteCourseId,
             description: item.description ?? 'Institutional course catalog entry.',
             status: item.archivedAt ? 'archived' : 'active',
           })),
@@ -83,6 +88,10 @@ export default function Courses() {
     const title = String(form.get('title') ?? '').trim();
     const department = String(form.get('department') ?? 'Computer Science');
     const gradeLevel = String(form.get('gradeLevel') ?? 'Level 300');
+    const level = Number(gradeLevel.match(/\d+/)?.[0] ?? 300);
+    const semester = String(form.get('semester') ?? 'FIRST') as 'FIRST' | 'SECOND';
+    const courseType = String(form.get('courseType') ?? 'CORE') as CourseItem['courseType'];
+    const prerequisiteCourseId = String(form.get('prerequisiteCourseId') ?? '') || undefined;
     const description = String(form.get('description') ?? '').trim();
     const credits = Number(form.get('credits') ?? 3);
 
@@ -97,7 +106,7 @@ export default function Courses() {
           '/admin/courses',
           {
             method: 'POST',
-            body: JSON.stringify({ code, title, credits, description, gradeLevel }),
+            body: JSON.stringify({ code, title, credits, description, gradeLevel, level, semester, courseType, prerequisiteCourseId }),
           },
         );
         setCourseList((list) => [
@@ -112,6 +121,8 @@ export default function Courses() {
             enrolledCount: 0,
             semester: '2026/2027 Sem 1',
             gradeLevel: res.course.gradeLevel ?? gradeLevel,
+            courseType,
+            prerequisiteCourseId,
             description: res.course.description ?? description,
             status: 'active',
           },
@@ -139,6 +150,8 @@ export default function Courses() {
         enrolledCount: 0,
         semester: '2026/2027 Sem 1',
         gradeLevel,
+        courseType,
+        prerequisiteCourseId,
         description: description || 'Course description pending.',
         status: 'upcoming',
       },
@@ -295,7 +308,7 @@ export default function Courses() {
               </label>
               <label>
                 <span>Credits</span>
-                <input name="credits" type="number" min="1" max="12" defaultValue="3" required />
+                <input name="credits" type="number" min="1" max="6" defaultValue="3" required />
               </label>
             </div>
             <label>
@@ -324,6 +337,30 @@ export default function Courses() {
                   <option>Grade 10</option>
                   <option>Grade 11</option>
                   <option>Grade 12</option>
+                </select>
+              </label>
+              <label>
+                <span>Semester</span>
+                <select name="semester" defaultValue="FIRST">
+                  <option value="FIRST">First semester</option>
+                  <option value="SECOND">Second semester</option>
+                </select>
+              </label>
+              <label>
+                <span>Course type</span>
+                <select name="courseType" defaultValue="CORE">
+                  <option value="CORE">Core</option>
+                  <option value="ELECTIVE">Elective</option>
+                  <option value="GENERAL">General</option>
+                </select>
+              </label>
+              <label>
+                <span>Prerequisite</span>
+                <select name="prerequisiteCourseId" defaultValue="">
+                  <option value="">None</option>
+                  {courseList.filter((course) => course.status !== 'archived').map((course) => (
+                    <option key={course.id} value={course.id}>{course.code} · {course.title}</option>
+                  ))}
                 </select>
               </label>
             </div>

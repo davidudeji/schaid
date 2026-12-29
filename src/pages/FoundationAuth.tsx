@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowRight, Check, Eye, EyeOff, KeyRound,
+  ArrowLeft, ArrowRight, Check, Eye, EyeOff, KeyRound, Plus, Trash2,
   LockKeyhole, Mail, UserRound,
 } from 'lucide-react';
 import { apiFetch, ApiClientError } from '../lib/api';
@@ -327,21 +327,77 @@ export function ConfirmPasswordReset() {
 }
 
 export function Profile() {
-  const { user, refreshMe } = useAuth();
+  const { user, refreshMe, permissions } = useAuth();
   const [name, setName] = useState(user?.name ?? 'David Udeji');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [timeZone, setTimeZone] = useState(user?.timeZone ?? 'Africa/Accra');
   const [saved, setSaved] = useState('');
+  const [profileError, setProfileError] = useState('');
+  const [academicPolicy, setAcademicPolicy] = useState<AcademicPolicy | null>(null);
+  const [academicLoading, setAcademicLoading] = useState(false);
+  const [academicError, setAcademicError] = useState('');
+  const [academicSaved, setAcademicSaved] = useState('');
+  const canManageAcademicSettings = permissions.includes('institution.settings');
+
+  useEffect(() => {
+    if (!canManageAcademicSettings) return;
+    let cancelled = false;
+    setAcademicLoading(true);
+    apiFetch<{ policy: AcademicPolicy }>('/institution/academic-settings')
+      .then(({ policy }) => {
+        if (!cancelled) setAcademicPolicy(policy);
+      })
+      .catch((error) => {
+        if (!cancelled) setAcademicError(error instanceof ApiClientError ? error.message : 'Unable to load academic settings.');
+      })
+      .finally(() => {
+        if (!cancelled) setAcademicLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canManageAcademicSettings]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setSaved('');
-    await apiFetch('/profile', {
-      method: 'PATCH',
-      body: JSON.stringify({ name, phone, timeZone }),
-    });
-    await refreshMe();
-    setSaved('Preferences saved.');
+    setProfileError('');
+    try {
+      await apiFetch('/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ name, phone, timeZone }),
+      });
+      await refreshMe();
+      setSaved('Preferences saved.');
+    } catch (error) {
+      setProfileError(error instanceof ApiClientError ? error.message : 'Unable to save profile preferences.');
+    }
+  };
+
+  const saveAcademicPolicy = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!academicPolicy) return;
+    setAcademicSaved('');
+    setAcademicError('');
+    try {
+      const { policy } = await apiFetch<{ policy: AcademicPolicy }>('/institution/academic-settings', {
+        method: 'PATCH',
+        body: JSON.stringify(academicPolicy),
+      });
+      setAcademicPolicy(policy);
+      setAcademicSaved('Academic policies saved.');
+    } catch (error) {
+      setAcademicError(error instanceof ApiClientError ? error.message : 'Unable to save academic policies.');
+    }
+  };
+
+  const updateGradeBand = (index: number, field: 'grade' | 'minimumScore' | 'gradePoint', value: string) => {
+    setAcademicPolicy((current) => current && ({
+      ...current,
+      gradeScale: current.gradeScale.map((band, bandIndex) => bandIndex === index
+        ? { ...band, [field]: field === 'grade' ? value : Number(value) }
+        : band),
+    }));
   };
 
   const initials = (user?.name ?? 'AO')
@@ -365,6 +421,7 @@ export function Profile() {
         </section>
         <form className="foundation-panel profile-form" onSubmit={submit}>
           <h2>Personal details</h2>
+          {profileError && <div className="auth-notice" role="alert">{profileError}</div>}
           {saved && <div className="auth-notice">{saved}</div>}
           <label><span>Full name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label><span>Phone</span><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+233 24 000 0000" /></label>
@@ -376,6 +433,156 @@ export function Profile() {
           <button type="submit" className="foundation-primary">Save preferences</button>
         </form>
       </div>
+      {canManageAcademicSettings && (
+        <form className="foundation-panel profile-form" onSubmit={saveAcademicPolicy} style={{ marginTop: 16 }}>
+          <div>
+            <p className="overview-eyebrow">Institution administration</p>
+            <h2>Academic policies</h2>
+            <p style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 5 }}>
+              These settings govern course registration, fee clearance, grading, and result release for this institution.
+            </p>
+          </div>
+          {academicError && <div className="auth-notice" role="alert">{academicError}</div>}
+          {academicSaved && <div className="auth-notice" role="status">{academicSaved}</div>}
+          {academicLoading && <p role="status">Loading academic policies…</p>}
+          {!academicLoading && academicPolicy && (
+            <>
+              <h3>Registration</h3>
+              <div className="profile-fields">
+                <label>
+                  <span>Fee clearance rule</span>
+                  <select value={academicPolicy.feeClearanceRule} onChange={(event) => setAcademicPolicy({ ...academicPolicy, feeClearanceRule: event.target.value as AcademicPolicy['feeClearanceRule'] })}>
+                    <option value="DISABLED">No fee gate</option>
+                    <option value="FULL">Full fee clearance</option>
+                    <option value="MINIMUM_PERCENTAGE">Minimum paid percentage</option>
+                    <option value="MINIMUM_AMOUNT">Minimum paid amount</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Minimum amount paid (%)</span>
+                  <input type="number" min="0" max="100" value={academicPolicy.feeMinimumPercent} onChange={(event) => setAcademicPolicy({ ...academicPolicy, feeMinimumPercent: Number(event.target.value) })} />
+                </label>
+                <label>
+                  <span>Minimum amount paid (currency units)</span>
+                  <input type="number" min="0" step="0.01" value={academicPolicy.feeMinimumAmount} onChange={(event) => setAcademicPolicy({ ...academicPolicy, feeMinimumAmount: Number(event.target.value) })} />
+                </label>
+                <label>
+                  <span>Minimum semester credits</span>
+                  <input type="number" min="0" max="60" value={academicPolicy.minCredits} onChange={(event) => setAcademicPolicy({ ...academicPolicy, minCredits: Number(event.target.value) })} />
+                </label>
+                <label>
+                  <span>Maximum semester credits</span>
+                  <input type="number" min="1" max="60" value={academicPolicy.maxCredits} onChange={(event) => setAcademicPolicy({ ...academicPolicy, maxCredits: Number(event.target.value) })} />
+                </label>
+                <label>
+                  <span>Carryover course handling</span>
+                  <select value={academicPolicy.carryoverPolicy} onChange={(event) => setAcademicPolicy({ ...academicPolicy, carryoverPolicy: event.target.value as AcademicPolicy['carryoverPolicy'] })}>
+                    <option value="DISABLED">Do not prioritize automatically</option>
+                    <option value="PRIORITIZE">Show before electives</option>
+                    <option value="AUTO_REGISTER">Automatically register core carryovers</option>
+                  </select>
+                </label>
+              </div>
+              <label className="auth-check">
+                <input type="checkbox" checked={academicPolicy.allowOverloadWaiver} onChange={(event) => setAcademicPolicy({ ...academicPolicy, allowOverloadWaiver: event.target.checked })} />
+                <span>Allow authorized administrators to waive the maximum credit limit</span>
+              </label>
+              <div className="profile-fields">
+                {([
+                  ['registrationOpensAt', 'Registration opens'],
+                  ['registrationClosesAt', 'Registration closes'],
+                  ['addDropOpensAt', 'Add/drop opens'],
+                  ['addDropClosesAt', 'Add/drop closes'],
+                ] as const).map(([field, label]) => (
+                  <label key={field}>
+                    <span>{label}</span>
+                    <input
+                      type="date"
+                      value={academicPolicy[field]?.slice(0, 10) ?? ''}
+                      onChange={(event) => setAcademicPolicy({
+                        ...academicPolicy,
+                        [field]: event.target.value
+                          ? `${event.target.value}${field.endsWith('ClosesAt') ? 'T23:59:59.999Z' : 'T00:00:00.000Z'}`
+                          : null,
+                      })}
+                    />
+                  </label>
+                ))}
+              </div>
+
+              <h3>Assessment and results</h3>
+              <div className="profile-fields">
+                <label>
+                  <span>Continuous assessment weight</span>
+                  <select value={academicPolicy.continuousAssessmentPercent} onChange={(event) => setAcademicPolicy({ ...academicPolicy, continuousAssessmentPercent: Number(event.target.value) as 30 | 40 })}>
+                    <option value={30}>30% CA / 70% exam</option>
+                    <option value={40}>40% CA / 60% exam</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Require HOD approval</span>
+                  <select value={String(academicPolicy.requireHodApproval)} onChange={(event) => setAcademicPolicy({ ...academicPolicy, requireHodApproval: event.target.value === 'true' })}>
+                    <option value="true">Yes</option>
+                    <option value="false">No</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Require Senate / Board approval</span>
+                  <select value={String(academicPolicy.requireSenateApproval)} onChange={(event) => setAcademicPolicy({ ...academicPolicy, requireSenateApproval: event.target.value === 'true' })}>
+                    <option value="true">Yes</option>
+                    <option value="false">No</option>
+                  </select>
+                </label>
+              </div>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                  <h3>Grade scale and grade points</h3>
+                  <button type="button" className="foundation-secondary" onClick={() => setAcademicPolicy({
+                    ...academicPolicy,
+                    gradeScale: [
+                      ...academicPolicy.gradeScale.slice(0, -1),
+                      { grade: '', minimumScore: 1, gradePoint: 0 },
+                      ...academicPolicy.gradeScale.slice(-1),
+                    ],
+                  })}><Plus size={14} /> Add grade</button>
+                </div>
+                <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+                  {academicPolicy.gradeScale.map((band, index) => (
+                    <div className="profile-fields" key={`grade-band-${index}`}>
+                      <label><span>Grade</span><input value={band.grade} maxLength={3} onChange={(event) => updateGradeBand(index, 'grade', event.target.value)} required /></label>
+                      <label><span>Minimum score (%)</span><input type="number" min="0" max="100" step="0.1" value={band.minimumScore} onChange={(event) => updateGradeBand(index, 'minimumScore', event.target.value)} required /></label>
+                      <label><span>Grade points</span><input type="number" min="0" max="5" step="0.1" value={band.gradePoint} onChange={(event) => updateGradeBand(index, 'gradePoint', event.target.value)} required /></label>
+                      <button type="button" className="foundation-secondary" aria-label={`Remove grade ${band.grade || index + 1}`} onClick={() => setAcademicPolicy({
+                        ...academicPolicy,
+                        gradeScale: academicPolicy.gradeScale.filter((_, bandIndex) => bandIndex !== index),
+                      })}><Trash2 size={14} /></button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <button type="submit" className="foundation-primary" disabled={academicLoading}>Save academic policies</button>
+            </>
+          )}
+        </form>
+      )}
     </main>
   );
+}
+
+interface AcademicPolicy {
+  feeClearanceRule: 'DISABLED' | 'FULL' | 'MINIMUM_PERCENTAGE' | 'MINIMUM_AMOUNT';
+  feeMinimumPercent: number;
+  feeMinimumAmount: number;
+  minCredits: number;
+  maxCredits: number;
+  allowOverloadWaiver: boolean;
+  carryoverPolicy: 'DISABLED' | 'PRIORITIZE' | 'AUTO_REGISTER';
+  continuousAssessmentPercent: 30 | 40;
+  gradeScale: Array<{ grade: string; minimumScore: number; gradePoint: number }>;
+  requireHodApproval: boolean;
+  requireSenateApproval: boolean;
+  registrationOpensAt: string | null;
+  registrationClosesAt: string | null;
+  addDropOpensAt: string | null;
+  addDropClosesAt: string | null;
 }

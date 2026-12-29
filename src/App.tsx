@@ -17,6 +17,7 @@ import AcademicStructure from './pages/academic/AcademicStructure';
 import Attendance from './pages/academic/Attendance';
 import Grades from './pages/academic/Grades';
 import Learning from './pages/academic/Learning';
+import CourseRegistration from './pages/academic/CourseRegistration';
 import Research from './pages/research/Research';
 
 // Finance
@@ -70,6 +71,7 @@ export default function App() {
           {/* Academic */}
           <Route path="academic/structure" element={<AcademicStructure />} />
           <Route path="academic/courses"    element={<Courses />} />
+          <Route path="academic/registration" element={<CourseRegistration />} />
           <Route path="academic/attendance" element={<Attendance />} />
           <Route path="attendance" element={<UnifiedAttendance />} />
           <Route path="attendance/check-in" element={<UnifiedAttendance initialTab="check-in" />} />

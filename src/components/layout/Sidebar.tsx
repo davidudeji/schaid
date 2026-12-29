@@ -56,6 +56,12 @@ const navSections: NavSection[] = [
         requiredPermissions: ['academic.manage', 'lms.manage', 'lms.learn'],
       },
       {
+        to: '/app/academic/registration',
+        label: 'Course registration',
+        icon: <GraduationCap size={16} />,
+        requiredPermissions: ['teach.view_own'],
+      },
+      {
         to: '/app/academic/learning',
         label: 'Learning workspace',
         icon: <ClipboardCheck size={16} />,

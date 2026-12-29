@@ -719,3 +719,227 @@ test('API Acceptance: unified geolocation attendance for staff and students', as
     });
   }
 });
+
+test('API Acceptance: academic policy settings are admin-only, validated, tenant-scoped, and audited', async () => {
+  const { server, store, api } = await startTestServer();
+  try {
+    const login = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'admin@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+    });
+    const token = login.data.accessToken as string;
+    const originalSbsPolicy = structuredClone(store.institutions.find((item) => item.id === 'inst_sbs')!.academicPolicy);
+
+    const initial = await api('/institution/academic-settings', { token });
+    assert.equal(initial.status, 200);
+    assert.equal(initial.data.policy.minCredits, 15);
+    assert.equal(initial.data.policy.maxCredits, 24);
+
+    const updated = {
+      ...initial.data.policy,
+      minCredits: 12,
+      maxCredits: 21,
+      continuousAssessmentPercent: 40,
+      gradeScale: [
+        { grade: 'A', minimumScore: 80, gradePoint: 5 },
+        { grade: 'B', minimumScore: 70, gradePoint: 4 },
+        { grade: 'C', minimumScore: 60, gradePoint: 3 },
+        { grade: 'D', minimumScore: 50, gradePoint: 2 },
+        { grade: 'F', minimumScore: 0, gradePoint: 0 },
+      ],
+    };
+    const save = await api('/institution/academic-settings', {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify(updated),
+    });
+    assert.equal(save.status, 200);
+    assert.equal(save.data.policy.continuousAssessmentPercent, 40);
+    assert.equal(store.institutions.find((item) => item.id === 'inst_atu')!.academicPolicy.maxCredits, 21);
+    assert.deepEqual(store.institutions.find((item) => item.id === 'inst_sbs')!.academicPolicy, originalSbsPolicy);
+    assert.equal(store.auditEntries[0].action, 'ACADEMIC_POLICY_UPDATED');
+
+    const invalid = await api('/institution/academic-settings', {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify({ ...updated, minCredits: 30, maxCredits: 20 }),
+    });
+    assert.equal(invalid.status, 400);
+
+    const studentLogin = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'student@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+    });
+    const forbidden = await api('/institution/academic-settings', {
+      method: 'PATCH',
+      token: studentLogin.data.accessToken as string,
+      body: JSON.stringify(updated),
+    });
+    assert.equal(forbidden.status, 403);
+  } finally {
+    await new Promise<void>((resolve) => {
+      server.closeAllConnections?.();
+      server.close(() => resolve());
+    });
+  }
+});
+
+test('API Acceptance: course registration enforces fee clearance, credit rules, and duplicate enrollment', async () => {
+  const { server, store, api } = await startTestServer();
+  try {
+    const adminLogin = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'admin@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+    });
+    const adminToken = adminLogin.data.accessToken as string;
+    const studentLogin = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'student@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+    });
+    const studentToken = studentLogin.data.accessToken as string;
+    const policy = store.institutions.find((item) => item.id === 'inst_atu')!.academicPolicy;
+    const policyUpdate = await api('/institution/academic-settings', {
+      method: 'PATCH',
+      token: adminToken,
+      body: JSON.stringify({
+        ...policy,
+        minCredits: 3,
+        registrationOpensAt: '2020-01-01T00:00:00.000Z',
+        registrationClosesAt: '2099-12-31T23:59:59.999Z',
+      }),
+    });
+    assert.equal(policyUpdate.status, 200);
+
+    const feeBlock = await api('/admin/student-fee-accounts/mem_student_atu', {
+      method: 'PATCH',
+      token: adminToken,
+      body: JSON.stringify({ sessionId: 'ses_2026', totalDue: 10000, amountPaid: 7000 }),
+    });
+    assert.equal(feeBlock.status, 200);
+    const deniedByFees = await api('/student/courses/register', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({ classIds: ['cls_phy101_a'] }),
+    });
+    assert.equal(deniedByFees.status, 403);
+
+    const feeUpdate = await api('/admin/student-fee-accounts/mem_student_atu', {
+      method: 'PATCH',
+      token: adminToken,
+      body: JSON.stringify({ sessionId: 'ses_2026', totalDue: 7000, amountPaid: 7000 }),
+    });
+    assert.equal(feeUpdate.status, 200);
+
+    const available = await api('/student/courses/available', { token: studentToken });
+    assert.equal(available.status, 200);
+    assert.equal(available.data.items.find((item: any) => item.classId === 'cls_phy101_a').eligible, true);
+
+    const registered = await api('/student/courses/register', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({ classIds: ['cls_phy101_a'] }),
+    });
+    assert.equal(registered.status, 201);
+    assert.equal(registered.data.registrations.length, 1);
+    assert.equal(registered.data.totalCredits, 6);
+
+    const duplicate = await api('/student/courses/register', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({ classIds: ['cls_phy101_a'] }),
+    });
+    assert.equal(duplicate.status, 409);
+
+    const otherTenantLogin = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'admin@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_sbs' }),
+    });
+    const otherTenantPolicy = await api('/institution/academic-settings', { token: otherTenantLogin.data.accessToken as string });
+    assert.equal(otherTenantPolicy.status, 200);
+    assert.equal(otherTenantPolicy.data.policy.minCredits, 15);
+  } finally {
+    await new Promise<void>((resolve) => {
+      server.closeAllConnections?.();
+      server.close(() => resolve());
+    });
+  }
+});
+
+test('API Acceptance: grade sheets lock on submission and release only after configured approvals', async () => {
+  const { server, api } = await startTestServer();
+  try {
+    const loginAs = async (email: string, institutionId = 'inst_atu') => {
+      const login = await api('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password: 'SchaidDemo2026!', institutionId }),
+      });
+      assert.equal(login.status, 200);
+      return login.data.accessToken as string;
+    };
+    const adminToken = await loginAs('admin@atu.edu');
+    const lecturerToken = await loginAs('lecturer@atu.edu');
+    const studentToken = await loginAs('student@atu.edu');
+
+    const submit = await api('/teach/classes/cls_cs301_a/finalize-grades', {
+      method: 'POST',
+      token: lecturerToken,
+      body: JSON.stringify({}),
+    });
+    assert.equal(submit.status, 200);
+    assert.equal(submit.data.workflowStatus, 'SUBMITTED');
+
+    const hidden = await api('/student/results', { token: studentToken });
+    assert.equal(hidden.status, 200);
+    assert.equal(hidden.data.items.length, 0);
+
+    const locked = await api('/teach/components/cmp_1/scores', {
+      method: 'PUT',
+      token: lecturerToken,
+      body: JSON.stringify({ studentId: 'mem_student_atu', numericScore: 15, status: 'DRAFT' }),
+    });
+    assert.equal(locked.status, 409);
+
+    const hodApproved = await api('/admin/classes/cls_cs301_a/grades/hod-approve', {
+      method: 'POST',
+      token: adminToken,
+      body: JSON.stringify({}),
+    });
+    assert.equal(hodApproved.status, 200);
+    assert.equal(hodApproved.data.gradeSheet.workflowStatus, 'HOD_APPROVED');
+
+    const stillHidden = await api('/student/results', { token: studentToken });
+    assert.equal(stillHidden.data.items.length, 0);
+
+    const senateApproved = await api('/admin/classes/cls_cs301_a/grades/senate-approve', {
+      method: 'POST',
+      token: adminToken,
+      body: JSON.stringify({}),
+    });
+    assert.equal(senateApproved.status, 200);
+    const published = await api('/student/results', { token: studentToken });
+    assert.equal(published.data.items.length, 1);
+    assert.equal(published.data.items[0].grade, 'C');
+    assert.equal(published.data.items[0].gradePoint, 2);
+
+    const requested = await api('/teach/scores/gs_1/amendment-requests', {
+      method: 'POST',
+      token: lecturerToken,
+      body: JSON.stringify({ newScore: 20, reason: 'Verified scoring transcription error' }),
+    });
+    assert.equal(requested.status, 201);
+    const approved = await api(`/admin/grade-amendments/${requested.data.amendment.id}/approve`, {
+      method: 'POST',
+      token: adminToken,
+      body: JSON.stringify({ reason: 'Source script confirms the corrected score' }),
+    });
+    assert.equal(approved.status, 200);
+    const amended = await api('/student/results', { token: studentToken });
+    assert.equal(amended.data.items[0].grade, 'B');
+    assert.equal(amended.data.items[0].gradePoint, 3);
+  } finally {
+    await new Promise<void>((resolve) => {
+      server.closeAllConnections?.();
+      server.close(() => resolve());
+    });
+  }
+});

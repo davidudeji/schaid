@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { hashPassword, hashToken } from './domain/security.js';
 import { DEFAULT_ATTENDANCE_POLICY, } from './domain/geolocation.js';
+import { getAcademicPolicy } from './domain/academicPolicy.js';
 export const ROLE_PERMISSIONS = {
     super_admin: ['institution.read', 'institution.manage'],
     school_admin: [
@@ -98,6 +99,7 @@ export function createSeededStore() {
         status: 'ACTIVE',
         absentPolicy: 'ZERO',
         attendancePolicy: { ...DEFAULT_ATTENDANCE_POLICY },
+        academicPolicy: getAcademicPolicy(),
         createdAt: '2026-09-01T08:00:00.000Z',
     };
     const instSbs = {
@@ -109,6 +111,7 @@ export function createSeededStore() {
         status: 'ACTIVE',
         absentPolicy: 'UNRESOLVED',
         attendancePolicy: { ...DEFAULT_ATTENDANCE_POLICY },
+        academicPolicy: getAcademicPolicy(),
         createdAt: '2026-09-02T08:00:00.000Z',
     };
     const users = [
@@ -180,6 +183,8 @@ export function createSeededStore() {
             userId: 'usr_student',
             status: 'ACTIVE',
             roleKeys: ['student', 'researcher'],
+            studentNumber: 'ATU-2026-001',
+            level: 300,
             joinedAt: '2026-09-01T10:00:00.000Z',
         },
     ];
@@ -306,6 +311,10 @@ export function createSeededStore() {
                 code: 'CS-301',
                 title: 'Distributed Institutional Systems',
                 credits: 3,
+                level: 300,
+                semester: 'FIRST',
+                courseType: 'CORE',
+                isActive: true,
                 gradeLevel: 'Level 300',
                 description: 'Design and implementation of multi-tenant academic architectures, data isolation patterns, and resilient distributed services.',
             },
@@ -316,6 +325,10 @@ export function createSeededStore() {
                 code: 'PHY-101',
                 title: 'Mechanics & Thermodynamics',
                 credits: 3,
+                level: 100,
+                semester: 'FIRST',
+                courseType: 'CORE',
+                isActive: true,
                 gradeLevel: 'Level 100',
                 description: 'Foundational Newtonian mechanics, conservation laws, heat transfer, and thermodynamic cycles.',
             },
@@ -330,6 +343,14 @@ export function createSeededStore() {
         enrollments: [
             { id: 'enr_1', institutionId: 'inst_atu', classId: 'cls_cs301_a', membershipId: 'mem_student_atu', status: 'ENROLLED', enrolledAt: '2026-09-05T10:00:00.000Z' },
         ],
+        studentFeeAccounts: [
+            { institutionId: 'inst_atu', membershipId: 'mem_student_atu', sessionId: 'ses_2026', totalDue: 7000, amountPaid: 7000, updatedAt: '2026-09-05T10:00:00.000Z' },
+        ],
+        creditWaivers: [],
+        courseChangeRequests: [],
+        academicResults: [],
+        gradeSheets: [],
+        gradeAmendments: [],
         timetableSlots: [
             {
                 id: 'tt_1',
