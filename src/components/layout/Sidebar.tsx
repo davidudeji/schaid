@@ -16,6 +16,7 @@ import {
   Monitor,
   ReceiptText,
   ScanLine,
+  ShieldCheck,
   ScrollText,
   Settings,
   UserRoundCheck,
@@ -74,6 +75,12 @@ const navSections: NavSection[] = [
         requiredPermissions: ['teach.manage', 'teach.view_own', 'teach.override'],
       },
       {
+        to: '/app/academic/approvals',
+        label: 'Results approval',
+        icon: <ShieldCheck size={16} />,
+        requiredPermissions: ['academic.manage', 'institution.settings'],
+      },
+      {
         to: '/app/attendance',
         label: 'Attendance',
         icon: <ScanLine size={16} />,
@@ -89,7 +96,7 @@ const navSections: NavSection[] = [
         to: '/app/attendance/sessions',
         label: 'Class sessions',
         icon: <CalendarDays size={16} />,
-        requiredPermissions: ['attendance.view'],
+        requiredPermissions: ['attendance.view', 'teach.view_own'],
       },
       {
         to: '/app/attendance/approvals',

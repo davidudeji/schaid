@@ -16,7 +16,7 @@ async function main() {
             create: { key, description },
         });
     }
-    for (const key of ['super_admin', 'school_admin', 'department_admin', 'lecturer', 'student', 'research_supervisor', 'researcher']) {
+    for (const key of ['super_admin', 'school_admin', 'department_admin', 'lecturer', 'student', 'user', 'research_supervisor', 'researcher']) {
         const existing = await prisma.role.findFirst({ where: { institutionId: null, key } });
         if (!existing) {
             await prisma.role.create({

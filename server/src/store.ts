@@ -179,6 +179,14 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     'file.read',
     'file.write',
   ],
+  user: [
+    'institution.read',
+    'lms.learn',
+    'teach.view_own',
+    'attendance.check_in',
+    'file.read',
+    'file.write',
+  ],
   student: [
     'institution.read',
     'calendar.read',

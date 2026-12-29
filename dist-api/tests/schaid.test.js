@@ -30,6 +30,28 @@ async function startTestServer() {
     }
     return { server, store, api };
 }
+test('API Acceptance: default user role can access self-service course and attendance routes', async () => {
+    const { server, store, api } = await startTestServer();
+    try {
+        const membership = store.memberships.find((item) => item.id === 'mem_student_atu');
+        membership.roleKeys = ['user'];
+        const login = await api('/auth/login', {
+            method: 'POST',
+            body: JSON.stringify({ email: 'student@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+        });
+        const token = login.data.accessToken;
+        const me = await api('/auth/me', { token });
+        assert.deepEqual(['institution.read', 'lms.learn', 'teach.view_own', 'attendance.check_in']
+            .filter((permission) => me.data.permissions.includes(permission)), ['institution.read', 'lms.learn', 'teach.view_own', 'attendance.check_in']);
+        assert.equal((await api('/admin/courses', { token })).status, 200);
+        assert.equal((await api('/student/courses/available', { token })).status, 200);
+        assert.equal((await api('/attendance/sessions', { token })).status, 200);
+        assert.equal((await api('/lms/lessons/les_2', { token })).status, 200);
+    }
+    finally {
+        await new Promise((resolve) => server.close(() => resolve()));
+    }
+});
 test('Domain rules: grade calculation, absent guard, statistics, CSV neutralization', () => {
     // AC-TEACH-008: 12/20 at 30% + 70/100 at 70% = 67.0
     const result = computeFinalGrade([
@@ -689,11 +711,23 @@ test('API Acceptance: course registration enforces fee clearance, credit rules, 
         });
         const studentToken = studentLogin.data.accessToken;
         const policy = store.institutions.find((item) => item.id === 'inst_atu').academicPolicy;
-        await api('/admin/student-fee-accounts/mem_student_atu', {
+        const policyUpdate = await api('/institution/academic-settings', {
+            method: 'PATCH',
+            token: adminToken,
+            body: JSON.stringify({
+                ...policy,
+                minCredits: 3,
+                registrationOpensAt: '2020-01-01T00:00:00.000Z',
+                registrationClosesAt: '2099-12-31T23:59:59.999Z',
+            }),
+        });
+        assert.equal(policyUpdate.status, 200);
+        const feeBlock = await api('/admin/student-fee-accounts/mem_student_atu', {
             method: 'PATCH',
             token: adminToken,
             body: JSON.stringify({ sessionId: 'ses_2026', totalDue: 10000, amountPaid: 7000 }),
         });
+        assert.equal(feeBlock.status, 200);
         const deniedByFees = await api('/student/courses/register', {
             method: 'POST',
             token: studentToken,
@@ -706,12 +740,6 @@ test('API Acceptance: course registration enforces fee clearance, credit rules, 
             body: JSON.stringify({ sessionId: 'ses_2026', totalDue: 7000, amountPaid: 7000 }),
         });
         assert.equal(feeUpdate.status, 200);
-        const policyUpdate = await api('/institution/academic-settings', {
-            method: 'PATCH',
-            token: adminToken,
-            body: JSON.stringify({ ...policy, minCredits: 3 }),
-        });
-        assert.equal(policyUpdate.status, 200);
         const available = await api('/student/courses/available', { token: studentToken });
         assert.equal(available.status, 200);
         assert.equal(available.data.items.find((item) => item.classId === 'cls_phy101_a').eligible, true);

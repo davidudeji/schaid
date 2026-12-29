@@ -170,3 +170,29 @@ CREATE TABLE course_grades (
 | Submit Final Grades | No | Yes | Yes | Approve |
 | View Unapproved Exam Scores | No | Yes | Yes | Yes |
 | View Approved Final Results | Own | Assigned | Assigned | All |
+
+---
+
+## 7. Institution Academic Policy Settings
+
+The policy choices that affect registration and result release are administered
+by an authorized institution administrator from **Profile & preferences →
+Academic policies**. The UI saves the institution policy through
+`GET/PATCH /api/v1/institution/academic-settings`; these are institution-level
+settings, not personal preferences.
+
+Administrators can configure:
+
+* Fee clearance: disabled, full clearance, minimum paid percentage, or minimum
+  paid amount. The registration guard uses the student's fee account for the
+  active academic session.
+* Minimum and maximum semester credits, overload waiver enablement, and the
+  carryover policy (disabled, prioritized, or automatically registered).
+* Registration and add/drop opening and closing dates. Both dates are required
+  for a window; an unset window is closed.
+* Continuous assessment weight (30% or 40%), grade labels/thresholds/points,
+  and whether HOD and Senate/Board approval are required before release.
+
+Settings are validated as a complete policy and changes are audited. Course
+registration, result calculation, and result publication must use the active
+institution's saved policy; clients must not infer policy from UI defaults.

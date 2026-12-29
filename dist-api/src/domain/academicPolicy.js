@@ -47,7 +47,7 @@ export const academicPolicySchema = z.object({
 }).refine((policy) => policy.minCredits <= policy.maxCredits, {
     message: 'Minimum credits cannot exceed maximum credits.',
     path: ['minCredits'],
-}).refine((policy) => !policy.registrationOpensAt || !policy.registrationClosesAt
+}).refine((policy) => Boolean(policy.registrationOpensAt) === Boolean(policy.registrationClosesAt), { message: 'Set both registration dates or leave both unset.', path: ['registrationClosesAt'] }).refine((policy) => Boolean(policy.addDropOpensAt) === Boolean(policy.addDropClosesAt), { message: 'Set both add/drop dates or leave both unset.', path: ['addDropClosesAt'] }).refine((policy) => !policy.registrationOpensAt || !policy.registrationClosesAt
     || policy.registrationOpensAt < policy.registrationClosesAt, { message: 'Registration close must be after registration open.', path: ['registrationClosesAt'] }).refine((policy) => !policy.addDropOpensAt || !policy.addDropClosesAt
     || policy.addDropOpensAt < policy.addDropClosesAt, { message: 'Add/drop close must be after add/drop open.', path: ['addDropClosesAt'] });
 export function getAcademicPolicy(policy) {

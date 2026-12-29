@@ -59,7 +59,8 @@ export function createAcademicRouter(store: SchaidStore): Router {
   }
 
   function withinWindow(openAt: string | null, closeAt: string | null, now: number): boolean {
-    return Boolean(openAt && closeAt) && now >= Date.parse(openAt) && now <= Date.parse(closeAt);
+    if (!openAt || !closeAt) return false;
+    return now >= Date.parse(openAt) && now <= Date.parse(closeAt);
   }
 
   function feeGatePasses(
@@ -316,6 +317,8 @@ export function createAcademicRouter(store: SchaidStore): Router {
             institution.academicPolicy.registrationClosesAt,
             Date.now(),
           );
+          const capacityAvailable = store.enrollments.filter((item) => item.classId === classOffering.id && item.status === 'ENROLLED').length
+            < classOffering.capacity;
           const group = isCarryover ? 'CARRYOVER' : course.courseType ?? 'CORE';
           return [{
             classId: classOffering.id,
@@ -341,11 +344,12 @@ export function createAcademicRouter(store: SchaidStore): Router {
             group,
             required: isCarryover && institution.academicPolicy.carryoverPolicy === 'AUTO_REGISTER',
             alreadyRegistered,
-            eligible: prerequisitesPassed && feeEligible && windowEligible && !alreadyRegistered,
+            eligible: prerequisitesPassed && feeEligible && windowEligible && capacityAvailable && !alreadyRegistered,
             ineligibilityReasons: [
               ...(!prerequisitesPassed ? ['PREREQUISITE_NOT_PASSED'] : []),
               ...(!feeEligible ? ['FEE_CLEARANCE_REQUIRED'] : []),
               ...(!windowEligible ? ['REGISTRATION_WINDOW_CLOSED'] : []),
+              ...(!capacityAvailable ? ['CLASS_FULL'] : []),
               ...(alreadyRegistered ? ['ALREADY_REGISTERED'] : []),
             ],
           }];
@@ -354,6 +358,8 @@ export function createAcademicRouter(store: SchaidStore): Router {
           const order: Record<string, number> = { CARRYOVER: 0, CORE: 1, GENERAL: 2, ELECTIVE: 3 };
           return order[left.group] - order[right.group] || left.course.code.localeCompare(right.course.code);
         });
+      const waiver = store.creditWaivers.find((item) => item.institutionId === institutionId
+        && item.membershipId === membershipId && item.sessionId === session.id);
       response.json({
         academicSession: session,
         semester,
@@ -361,6 +367,8 @@ export function createAcademicRouter(store: SchaidStore): Router {
         registeredCredits: registered.reduce((sum, item) => sum + classCredits(item.classId), 0),
         feeEligible: feeGatePasses(institutionId, membershipId, session.id, institution.academicPolicy),
         registrationOpen: withinWindow(institution.academicPolicy.registrationOpensAt, institution.academicPolicy.registrationClosesAt, Date.now()),
+        creditLimit: Math.max(institution.academicPolicy.maxCredits, waiver?.maxCredits ?? 0),
+        hasOverloadWaiver: Boolean(waiver),
         registeredSlots: store.timetableSlots.filter((slot) => slot.institutionId === institutionId
           && registered.some((enrollment) => enrollment.classId === slot.classId)).map((slot) => ({
           dayOfWeek: slot.dayOfWeek,
@@ -557,6 +565,10 @@ export function createAcademicRouter(store: SchaidStore): Router {
       const changeRequest = store.courseChangeRequests.find((item) => item.id === request.params.requestId
         && item.institutionId === request.appAuth!.institutionId && item.status === 'PENDING');
       if (!changeRequest) throw notFound(getRequestId(request));
+      const requestingMembership = store.memberships.find((item) => item.id === changeRequest.membershipId);
+      if (requestingMembership?.userId === request.appAuth!.userId) {
+        throw new ApiError(403, 'SELF_APPROVAL_FORBIDDEN', 'A late add/drop request must be reviewed by a different administrator.');
+      }
       const current = getCurrentAcademicContext(changeRequest.institutionId);
       if (current.session?.id !== changeRequest.academicSessionId || current.semester?.id !== changeRequest.semesterId) {
         throw new ApiError(409, 'ACADEMIC_PERIOD_CHANGED', 'The requested semester is no longer active.');
@@ -592,7 +604,8 @@ export function createAcademicRouter(store: SchaidStore): Router {
       changeRequest.status = 'APPROVED';
       changeRequest.decidedById = request.appAuth!.userId;
       changeRequest.decidedAt = new Date().toISOString();
-      changeRequest.decisionReason = String((request.body as { reason?: string }).reason ?? '').trim() || 'Approved';
+      const approvalInput = z.object({ reason: z.string().trim().max(500).optional() }).parse(request.body ?? {});
+      changeRequest.decisionReason = approvalInput.reason || 'Approved';
       const studentMembership = store.memberships.find((item) => item.id === changeRequest.membershipId);
       if (studentMembership) pushNotification(store, {
         institutionId: changeRequest.institutionId,
@@ -1130,6 +1143,10 @@ export function createAcademicRouter(store: SchaidStore): Router {
       if (score.status !== 'FINALIZED') throw new ApiError(409, 'GRADE_NOT_LOCKED', 'Amendment requests are only available for submitted grade sheets.');
       const classOffering = store.classes.find((item) => item.id === component.classId);
       if (!classOffering) throw notFound(getRequestId(request));
+      const isAdmin = request.appAuth!.permissions.includes('academic.manage');
+      const isAssignedLecturer = store.allocations.some((item) => item.institutionId === score.institutionId
+        && item.classId === classOffering.id && item.membershipId === request.appAuth!.membershipId);
+      if (!isAdmin && !isAssignedLecturer) throw notFound(getRequestId(request));
       const input = z.object({
         newScore: z.number(),
         reason: z.string().trim().min(3).max(500),

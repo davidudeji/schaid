@@ -7,6 +7,52 @@ import { computeFinalGrade, timeIntervalsOverlap, validateScoreRange } from '../
 import { getRequestId, pushNotification, recordAudit, requireAnyPerm, requireAuthMiddleware, requirePerm, requireTenant } from '../context.js';
 import { notFound } from '../errors.js';
 import { extractTextFromDocument } from '../domain/textExtractor.js';
+function parseCsvRecords(csv) {
+    const rows = [];
+    let row = [];
+    let field = '';
+    let quoted = false;
+    for (let index = 0; index < csv.length; index += 1) {
+        const character = csv[index];
+        if (quoted) {
+            if (character === '"' && csv[index + 1] === '"') {
+                field += '"';
+                index += 1;
+            }
+            else if (character === '"') {
+                quoted = false;
+            }
+            else {
+                field += character;
+            }
+        }
+        else if (character === '"' && field.length === 0) {
+            quoted = true;
+        }
+        else if (character === ',') {
+            row.push(field.trim());
+            field = '';
+        }
+        else if (character === '\n' || character === '\r') {
+            if (character === '\r' && csv[index + 1] === '\n')
+                index += 1;
+            row.push(field.trim());
+            field = '';
+            if (row.some((value) => value.length > 0))
+                rows.push(row);
+            row = [];
+        }
+        else {
+            field += character;
+        }
+    }
+    if (quoted)
+        throw new ApiError(400, 'INVALID_CSV', 'CSV contains an unclosed quoted field.');
+    row.push(field.trim());
+    if (row.some((value) => value.length > 0))
+        rows.push(row);
+    return rows;
+}
 export function createAcademicRouter(store) {
     const router = Router();
     const requireAuth = requireAuthMiddleware(store);
@@ -18,7 +64,9 @@ export function createAcademicRouter(store) {
         return { session, semester };
     }
     function withinWindow(openAt, closeAt, now) {
-        return (!openAt || now >= Date.parse(openAt)) && (!closeAt || now <= Date.parse(closeAt));
+        if (!openAt || !closeAt)
+            return false;
+        return now >= Date.parse(openAt) && now <= Date.parse(closeAt);
     }
     function feeGatePasses(institutionId, membershipId, sessionId, policy) {
         if (policy.feeClearanceRule === 'DISABLED')
@@ -113,6 +161,14 @@ export function createAcademicRouter(store) {
         if (newClassIds.length === 0) {
             throw new ApiError(409, 'NO_NEW_COURSES', 'Select at least one course that is not already registered.');
         }
+        const newCourseIds = newClassIds.map((id) => store.classes.find((item) => item.id === id)?.courseId).filter(Boolean);
+        if (new Set(newCourseIds).size !== newCourseIds.length
+            || newCourseIds.some((courseId) => currentEnrollments.some((enrollment) => {
+                const classOffering = store.classes.find((item) => item.id === enrollment.classId);
+                return classOffering?.courseId === courseId;
+            }))) {
+            throw new ApiError(409, 'COURSE_ALREADY_SELECTED', 'A student may register only one class section for each course in a semester.');
+        }
         const classes = newClassIds.map((id) => {
             const classOffering = store.classes.find((item) => item.id === id && item.institutionId === institutionId
                 && item.semesterId === semester.id && ['OPEN_FOR_ENROLLMENT', 'RUNNING'].includes(item.status));
@@ -130,7 +186,8 @@ export function createAcademicRouter(store) {
                     throw new ApiError(409, 'PREREQUISITE_NOT_PASSED', `Prerequisite not passed for ${course.code}.`);
                 }
             }
-            const enrolledCount = store.enrollments.filter((item) => item.classId === classOffering.id && item.status === 'ENROLLED').length;
+            const enrolledCount = store.enrollments.filter((item) => item.classId === classOffering.id && item.status === 'ENROLLED'
+                && !options.excludedEnrollmentIds?.includes(item.id)).length;
             if (enrolledCount >= classOffering.capacity) {
                 throw new ApiError(409, 'CLASS_FULL', `Class ${course.code} has reached capacity.`);
             }
@@ -241,6 +298,8 @@ export function createAcademicRouter(store) {
                         && store.sessions.some((prior) => prior.id === result.sessionId && prior.startDate < session.startDate));
                 const feeEligible = feeGatePasses(institutionId, membershipId, session.id, institution.academicPolicy);
                 const windowEligible = withinWindow(institution.academicPolicy.registrationOpensAt, institution.academicPolicy.registrationClosesAt, Date.now());
+                const capacityAvailable = store.enrollments.filter((item) => item.classId === classOffering.id && item.status === 'ENROLLED').length
+                    < classOffering.capacity;
                 const group = isCarryover ? 'CARRYOVER' : course.courseType ?? 'CORE';
                 return [{
                         classId: classOffering.id,
@@ -266,11 +325,12 @@ export function createAcademicRouter(store) {
                         group,
                         required: isCarryover && institution.academicPolicy.carryoverPolicy === 'AUTO_REGISTER',
                         alreadyRegistered,
-                        eligible: prerequisitesPassed && feeEligible && windowEligible && !alreadyRegistered,
+                        eligible: prerequisitesPassed && feeEligible && windowEligible && capacityAvailable && !alreadyRegistered,
                         ineligibilityReasons: [
                             ...(!prerequisitesPassed ? ['PREREQUISITE_NOT_PASSED'] : []),
                             ...(!feeEligible ? ['FEE_CLEARANCE_REQUIRED'] : []),
                             ...(!windowEligible ? ['REGISTRATION_WINDOW_CLOSED'] : []),
+                            ...(!capacityAvailable ? ['CLASS_FULL'] : []),
                             ...(alreadyRegistered ? ['ALREADY_REGISTERED'] : []),
                         ],
                     }];
@@ -279,6 +339,8 @@ export function createAcademicRouter(store) {
                 const order = { CARRYOVER: 0, CORE: 1, GENERAL: 2, ELECTIVE: 3 };
                 return order[left.group] - order[right.group] || left.course.code.localeCompare(right.course.code);
             });
+            const waiver = store.creditWaivers.find((item) => item.institutionId === institutionId
+                && item.membershipId === membershipId && item.sessionId === session.id);
             response.json({
                 academicSession: session,
                 semester,
@@ -286,6 +348,8 @@ export function createAcademicRouter(store) {
                 registeredCredits: registered.reduce((sum, item) => sum + classCredits(item.classId), 0),
                 feeEligible: feeGatePasses(institutionId, membershipId, session.id, institution.academicPolicy),
                 registrationOpen: withinWindow(institution.academicPolicy.registrationOpensAt, institution.academicPolicy.registrationClosesAt, Date.now()),
+                creditLimit: Math.max(institution.academicPolicy.maxCredits, waiver?.maxCredits ?? 0),
+                hasOverloadWaiver: Boolean(waiver),
                 registeredSlots: store.timetableSlots.filter((slot) => slot.institutionId === institutionId
                     && registered.some((enrollment) => enrollment.classId === slot.classId)).map((slot) => ({
                     dayOfWeek: slot.dayOfWeek,
@@ -328,6 +392,25 @@ export function createAcademicRouter(store) {
         })
             .sort((left, right) => left.dayOfWeek - right.dayOfWeek || left.startTimeLocal.localeCompare(right.startTimeLocal));
         response.json({ items });
+    });
+    router.get('/student/courses/:classId/materials', requireAuth, requireTenant, requirePerm('teach.view_own'), (request, response, next) => {
+        try {
+            const institutionId = request.appAuth.institutionId;
+            const membershipId = request.appAuth.membershipId;
+            const classId = String(request.params.classId);
+            const isEnrolled = store.enrollments.some((item) => item.institutionId === institutionId
+                && item.classId === classId && item.membershipId === membershipId && item.status === 'ENROLLED');
+            if (!isEnrolled)
+                throw notFound(getRequestId(request));
+            const publishedModules = new Set(store.modules.filter((item) => item.institutionId === institutionId
+                && item.classId === classId && item.status === 'PUBLISHED').map((item) => item.id));
+            const items = store.materials.filter((item) => item.institutionId === institutionId
+                && item.classId === classId && publishedModules.has(item.moduleId));
+            response.json({ items });
+        }
+        catch (error) {
+            next(error);
+        }
     });
     router.patch('/student/courses/add-drop', requireAuth, requireTenant, requirePerm('teach.view_own'), (request, response, next) => {
         try {
@@ -451,6 +534,10 @@ export function createAcademicRouter(store) {
                 && item.institutionId === request.appAuth.institutionId && item.status === 'PENDING');
             if (!changeRequest)
                 throw notFound(getRequestId(request));
+            const requestingMembership = store.memberships.find((item) => item.id === changeRequest.membershipId);
+            if (requestingMembership?.userId === request.appAuth.userId) {
+                throw new ApiError(403, 'SELF_APPROVAL_FORBIDDEN', 'A late add/drop request must be reviewed by a different administrator.');
+            }
             const current = getCurrentAcademicContext(changeRequest.institutionId);
             if (current.session?.id !== changeRequest.academicSessionId || current.semester?.id !== changeRequest.semesterId) {
                 throw new ApiError(409, 'ACADEMIC_PERIOD_CHANGED', 'The requested semester is no longer active.');
@@ -480,7 +567,8 @@ export function createAcademicRouter(store) {
             changeRequest.status = 'APPROVED';
             changeRequest.decidedById = request.appAuth.userId;
             changeRequest.decidedAt = new Date().toISOString();
-            changeRequest.decisionReason = String(request.body.reason ?? '').trim() || 'Approved';
+            const approvalInput = z.object({ reason: z.string().trim().max(500).optional() }).parse(request.body ?? {});
+            changeRequest.decisionReason = approvalInput.reason || 'Approved';
             const studentMembership = store.memberships.find((item) => item.id === changeRequest.membershipId);
             if (studentMembership)
                 pushNotification(store, {
@@ -848,6 +936,80 @@ export function createAcademicRouter(store) {
                         }
                         return score;
                     });
+                    router.post('/lecturer/courses/:allocationId/grades/import', requireAuth, requireTenant, requirePerm('teach.manage'), (request, response, next) => {
+                        try {
+                            const { classOffering } = getLecturerAllocation(request, String(request.params.allocationId));
+                            if (store.gradeSheets.some((sheet) => sheet.classId === classOffering.id && sheet.workflowStatus !== 'DRAFT')) {
+                                throw new ApiError(409, 'GRADE_LOCKED', 'Submitted grade sheets cannot accept CSV imports.');
+                            }
+                            const { csv } = z.object({ csv: z.string().min(1).max(5_000_000) }).parse(request.body);
+                            const rows = parseCsvRecords(csv);
+                            if (rows.length < 2)
+                                throw new ApiError(400, 'INVALID_CSV', 'CSV must contain a header and at least one score row.');
+                            const headers = rows[0].map((header) => header.toLowerCase().replace(/[\s_-]+/g, ''));
+                            const matricIndex = headers.findIndex((header) => ['matricno', 'matriculationnumber'].includes(header));
+                            const componentIndex = headers.findIndex((header) => ['component', 'componentid'].includes(header));
+                            const scoreIndex = headers.findIndex((header) => ['score', 'numericscore'].includes(header));
+                            if (matricIndex < 0 || componentIndex < 0 || scoreIndex < 0) {
+                                throw new ApiError(400, 'INVALID_CSV_HEADERS', 'CSV headers must include Matric No, Component, and Score.');
+                            }
+                            const enrolled = store.enrollments
+                                .filter((item) => item.classId === classOffering.id && item.status === 'ENROLLED')
+                                .map((item) => store.memberships.find((membership) => membership.id === item.membershipId))
+                                .filter((item) => item?.studentNumber);
+                            const components = store.assessmentComponents.filter((item) => item.classId === classOffering.id);
+                            const parsed = rows.slice(1).map((row, rowIndex) => {
+                                if (row.length <= Math.max(matricIndex, componentIndex, scoreIndex)) {
+                                    throw new ApiError(400, 'INVALID_CSV_ROW', `CSV row ${rowIndex + 2} is missing required values.`);
+                                }
+                                const matricNo = row[matricIndex].trim();
+                                const membership = enrolled.find((item) => item?.studentNumber?.toLowerCase() === matricNo.toLowerCase());
+                                if (!membership)
+                                    throw new ApiError(400, 'STUDENT_NOT_ENROLLED', `Matriculation number on row ${rowIndex + 2} is not enrolled in this class.`);
+                                const componentKey = row[componentIndex].trim();
+                                const matchingComponents = components.filter((item) => item.id === componentKey
+                                    || item.name.toLowerCase() === componentKey.toLowerCase());
+                                if (matchingComponents.length !== 1) {
+                                    throw new ApiError(400, 'UNKNOWN_ASSESSMENT_COMPONENT', `Assessment component on row ${rowIndex + 2} is missing or ambiguous.`);
+                                }
+                                const component = matchingComponents[0];
+                                const score = Number(row[scoreIndex]);
+                                if (!validateScoreRange(score, component.maxScore)) {
+                                    throw new ApiError(400, 'SCORE_OUT_OF_RANGE', `Score on row ${rowIndex + 2} must be between 0 and ${component.maxScore}.`);
+                                }
+                                return { rowIndex, membershipId: membership.id, component, score };
+                            });
+                            const uniqueKeys = new Set(parsed.map((item) => `${item.membershipId}:${item.component.id}`));
+                            if (uniqueKeys.size !== parsed.length) {
+                                throw new ApiError(400, 'DUPLICATE_CSV_SCORE', 'CSV contains duplicate student/component rows.');
+                            }
+                            const scores = parsed.map((item) => {
+                                let score = store.gradeScores.find((entry) => entry.componentId === item.component.id && entry.studentId === item.membershipId);
+                                if (!score) {
+                                    score = {
+                                        id: `gs_${randomUUID().slice(0, 8)}`,
+                                        institutionId: classOffering.institutionId,
+                                        componentId: item.component.id,
+                                        studentId: item.membershipId,
+                                        marker: 'NUMERIC',
+                                        numericScore: item.score,
+                                        status: 'DRAFT',
+                                    };
+                                    store.gradeScores.push(score);
+                                }
+                                else {
+                                    score.marker = 'NUMERIC';
+                                    score.numericScore = item.score;
+                                    score.status = 'DRAFT';
+                                }
+                                return score;
+                            });
+                            response.json({ importedCount: scores.length, scores });
+                        }
+                        catch (error) {
+                            next(error);
+                        }
+                    });
                     response.json({ scores: updated });
                 }
                 catch (error) {
@@ -961,6 +1123,11 @@ export function createAcademicRouter(store) {
                 throw new ApiError(409, 'GRADE_NOT_LOCKED', 'Amendment requests are only available for submitted grade sheets.');
             const classOffering = store.classes.find((item) => item.id === component.classId);
             if (!classOffering)
+                throw notFound(getRequestId(request));
+            const isAdmin = request.appAuth.permissions.includes('academic.manage');
+            const isAssignedLecturer = store.allocations.some((item) => item.institutionId === score.institutionId
+                && item.classId === classOffering.id && item.membershipId === request.appAuth.membershipId);
+            if (!isAdmin && !isAssignedLecturer)
                 throw notFound(getRequestId(request));
             const input = z.object({
                 newScore: z.number(),

@@ -49,6 +49,33 @@ async function startTestServer() {
   return { server, store, api };
 }
 
+test('API Acceptance: default user role can access self-service course and attendance routes', async () => {
+  const { server, store, api } = await startTestServer();
+  try {
+    const membership = store.memberships.find((item) => item.id === 'mem_student_atu')!;
+    membership.roleKeys = ['user'];
+
+    const login = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'student@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+    });
+    const token = login.data.accessToken as string;
+    const me = await api('/auth/me', { token });
+    assert.deepEqual(
+      ['institution.read', 'lms.learn', 'teach.view_own', 'attendance.check_in']
+        .filter((permission) => me.data.permissions.includes(permission)),
+      ['institution.read', 'lms.learn', 'teach.view_own', 'attendance.check_in'],
+    );
+
+    assert.equal((await api('/admin/courses', { token })).status, 200);
+    assert.equal((await api('/student/courses/available', { token })).status, 200);
+    assert.equal((await api('/attendance/sessions', { token })).status, 200);
+    assert.equal((await api('/lms/lessons/les_2', { token })).status, 200);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('Domain rules: grade calculation, absent guard, statistics, CSV neutralization', () => {
   // AC-TEACH-008: 12/20 at 30% + 70/100 at 70% = 67.0
   const result = computeFinalGrade(

@@ -334,9 +334,11 @@ export default function Courses() {
                   <option>Level 200</option>
                   <option>Level 300</option>
                   <option>Level 400</option>
-                  <option>Grade 10</option>
-                  <option>Grade 11</option>
-                  <option>Grade 12</option>
+                  <option>Level 500</option>
+                  <option>Level 600</option>
+                  <option>Level 700</option>
+                  <option>Level 800</option>
+                  <option>Level 900</option>
                 </select>
               </label>
               <label>

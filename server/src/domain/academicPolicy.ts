@@ -66,7 +66,7 @@ export const academicPolicySchema = z.object({
 ).refine(
   (policy) => Boolean(policy.addDropOpensAt) === Boolean(policy.addDropClosesAt),
   { message: 'Set both add/drop dates or leave both unset.', path: ['addDropClosesAt'] },
-}).refine(
+).refine(
   (policy) => !policy.registrationOpensAt || !policy.registrationClosesAt
     || policy.registrationOpensAt < policy.registrationClosesAt,
   { message: 'Registration close must be after registration open.', path: ['registrationClosesAt'] },

@@ -52,6 +52,14 @@ export const ROLE_PERMISSIONS = {
         'file.read',
         'file.write',
     ],
+    user: [
+        'institution.read',
+        'lms.learn',
+        'teach.view_own',
+        'attendance.check_in',
+        'file.read',
+        'file.write',
+    ],
     student: [
         'institution.read',
         'calendar.read',

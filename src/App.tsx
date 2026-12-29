@@ -18,6 +18,7 @@ import Attendance from './pages/academic/Attendance';
 import Grades from './pages/academic/Grades';
 import Learning from './pages/academic/Learning';
 import CourseRegistration from './pages/academic/CourseRegistration';
+import GradeApprovals from './pages/academic/GradeApprovals';
 import Research from './pages/research/Research';
 
 // Finance
@@ -80,6 +81,7 @@ export default function App() {
           <Route path="attendance/reports" element={<UnifiedAttendance initialTab="reports" />} />
           <Route path="attendance/locations" element={<UnifiedAttendance initialTab="locations" />} />
           <Route path="academic/grades"     element={<Grades />} />
+          <Route path="academic/approvals" element={<GradeApprovals />} />
           <Route path="academic/learning"     element={<Learning />} />
           <Route path="hr/attendance" element={<HrAttendance mode="overview" />} />
           <Route path="hr/attendance/history" element={<HrAttendance mode="history" />} />

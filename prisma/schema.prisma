@@ -43,6 +43,17 @@ enum AuditAction {
   GRADE_OVERRIDE
   TIMETABLE_OVERRIDE
   DATA_EXPORT
+  ACADEMIC_POLICY_UPDATED
+  STUDENT_FEE_CLEARANCE_UPDATED
+  CREDIT_OVERLOAD_WAIVED
+  GRADE_SHEET_SUBMITTED
+  GRADE_SHEET_HOD_APPROVED
+  GRADE_SHEET_SENATE_APPROVED
+  GRADE_AMENDMENT_REQUESTED
+  GRADE_AMENDMENT_APPROVED
+  LATE_ADD_DROP_REQUESTED
+  LATE_ADD_DROP_APPROVED
+  LATE_ADD_DROP_DECLINED
 }
 
 enum SessionStatus {
@@ -65,9 +76,36 @@ enum ClassStatus {
 }
 
 enum EnrollmentStatus {
+  PENDING_APPROVAL
   ENROLLED
   WITHDRAWN
+  DROPPED
   COMPLETED
+}
+
+enum CourseType {
+  CORE
+  ELECTIVE
+  GENERAL
+}
+
+enum GradeWorkflowStatus {
+  DRAFT
+  SUBMITTED
+  HOD_APPROVED
+  SENATE_APPROVED
+}
+
+enum CourseChangeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum GradeAmendmentStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum PublishStatus {
@@ -238,6 +276,12 @@ model Institution {
   attendanceSessions    AttendanceSession[]
   assessmentComponents  AssessmentComponent[]
   gradeScores           GradeScore[]
+  gradeSheets           GradeSheet[]
+  academicResults       AcademicResult[]
+  studentFeeAccounts    StudentFeeAccount[]
+  creditWaivers         CreditOverloadWaiver[]
+  courseChangeRequests  CourseChangeRequest[]
+  gradeAmendments       GradeAmendment[]
   researchProjects      ResearchProject[]
   researchNotes         ResearchNote[]
   researchReferences    ResearchReference[]
@@ -289,6 +333,10 @@ model Membership {
   staffProfile          StaffProfile?
   lecturerAllocations   LecturerAllocation[]
   enrollments           Enrollment[]
+  studentFeeAccounts    StudentFeeAccount[]
+  creditWaivers         CreditOverloadWaiver[]
+  courseChangeRequests  CourseChangeRequest[]
+  academicResults       AcademicResult[]
   employeeAttendanceProfile EmployeeAttendanceProfile?
   employeeClockEvents        EmployeeClockEvent[]
   requestedAttendanceCorrections AttendanceCorrection[] @relation("CorrectionRequester")
@@ -436,6 +484,10 @@ model AcademicSession {
   status        SessionStatus @default(DRAFT)
   institution   Institution   @relation(fields: [institutionId], references: [id], onDelete: Cascade)
   semesters     Semester[]
+  studentFeeAccounts StudentFeeAccount[]
+  creditWaivers CreditOverloadWaiver[]
+  courseChangeRequests CourseChangeRequest[]
+  academicResults AcademicResult[]
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -517,10 +569,18 @@ model Course {
   code          String
   title         String
   credits       Int
+  level         Int             @default(100)
+  semester      String          @default("FIRST")
+  courseType    CourseType      @default(CORE)
+  prerequisiteCourseId String?
+  isActive      Boolean         @default(true)
   archivedAt    DateTime?
   institution   Institution     @relation(fields: [institutionId], references: [id], onDelete: Cascade)
   department    Department?     @relation(fields: [departmentId], references: [id])
+  prerequisite  Course?         @relation("CoursePrerequisite", fields: [prerequisiteCourseId], references: [id], onDelete: SetNull)
+  dependents    Course[]        @relation("CoursePrerequisite")
   classes       ClassOffering[]
+  academicResults AcademicResult[]
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 
@@ -548,6 +608,9 @@ model ClassOffering {
   announcements        Announcement[]
   attendanceSessions   AttendanceSession[]
   assessmentComponents AssessmentComponent[]
+  gradeSheet           GradeSheet?
+  academicResults      AcademicResult[]
+  courseChangeRequests CourseChangeRequest[]
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
 
@@ -1033,9 +1096,125 @@ model GradeScore {
   overrideReason String?
   institution    Institution         @relation(fields: [institutionId], references: [id], onDelete: Cascade)
   component      AssessmentComponent @relation(fields: [componentId], references: [id], onDelete: Cascade)
+  amendments     GradeAmendment[]
   updatedAt      DateTime            @updatedAt
 
   @@unique([institutionId, componentId, studentId])
+}
+
+model GradeSheet {
+  id                 String             @id @default(cuid())
+  institutionId      String
+  classId            String             @unique
+  workflowStatus     GradeWorkflowStatus @default(DRAFT)
+  submittedById      String?
+  submittedAt        DateTime?
+  hodApprovedById    String?
+  hodApprovedAt      DateTime?
+  senateApprovedById String?
+  senateApprovedAt   DateTime?
+  institution        Institution        @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  classOffering      ClassOffering      @relation(fields: [classId], references: [id], onDelete: Cascade)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([institutionId, workflowStatus])
+}
+
+model AcademicResult {
+  id              String             @id @default(cuid())
+  institutionId   String
+  membershipId    String
+  courseId        String
+  academicSessionId String
+  score           Float
+  grade           String
+  gradePoint      Float
+  workflowStatus  GradeWorkflowStatus
+  institution     Institution        @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  membership      Membership         @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  course          Course             @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  academicSession AcademicSession    @relation(fields: [academicSessionId], references: [id], onDelete: Restrict)
+  classOffering   ClassOffering?    @relation(fields: [classId], references: [id], onDelete: SetNull)
+  classId         String?
+  createdAt       DateTime           @default(now())
+
+  @@unique([institutionId, membershipId, courseId, academicSessionId])
+  @@index([institutionId, membershipId, workflowStatus])
+}
+
+model StudentFeeAccount {
+  id                String          @id @default(cuid())
+  institutionId     String
+  membershipId      String
+  academicSessionId String
+  totalDue          Decimal         @db.Decimal(12, 2)
+  amountPaid        Decimal         @db.Decimal(12, 2)
+  institution       Institution    @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  membership        Membership     @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  academicSession   AcademicSession @relation(fields: [academicSessionId], references: [id], onDelete: Cascade)
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([institutionId, membershipId, academicSessionId])
+  @@index([institutionId, academicSessionId])
+}
+
+model CreditOverloadWaiver {
+  id                String          @id @default(cuid())
+  institutionId     String
+  membershipId      String
+  academicSessionId String
+  maxCredits        Int
+  reason            String
+  approvedById      String
+  institution       Institution    @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  membership        Membership     @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  academicSession   AcademicSession @relation(fields: [academicSessionId], references: [id], onDelete: Cascade)
+  createdAt         DateTime        @default(now())
+
+  @@index([institutionId, membershipId, academicSessionId])
+}
+
+model CourseChangeRequest {
+  id                String                    @id @default(cuid())
+  institutionId     String
+  membershipId      String
+  academicSessionId String
+  semesterId        String
+  addClassIds       String[]
+  dropEnrollmentIds String[]
+  reason            String
+  status            CourseChangeRequestStatus @default(PENDING)
+  decidedById       String?
+  decidedAt         DateTime?
+  decisionReason    String?
+  institution       Institution               @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  membership        Membership                @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  academicSession   AcademicSession           @relation(fields: [academicSessionId], references: [id], onDelete: Cascade)
+  createdAt         DateTime                  @default(now())
+
+  @@index([institutionId, status, createdAt])
+}
+
+model GradeAmendment {
+  id            String               @id @default(cuid())
+  institutionId String
+  classId       String
+  scoreId       String
+  requestedById String
+  oldMarker     ScoreMarker
+  oldScore      Float?
+  newScore      Float
+  reason        String
+  status        GradeAmendmentStatus @default(PENDING)
+  decidedById   String?
+  decidedAt     DateTime?
+  decisionReason String?
+  institution   Institution          @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  score         GradeScore           @relation(fields: [scoreId], references: [id], onDelete: Cascade)
+  createdAt     DateTime             @default(now())
+
+  @@index([institutionId, status, createdAt])
 }
 
 // ============================================================

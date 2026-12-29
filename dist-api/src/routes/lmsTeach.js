@@ -513,9 +513,10 @@ export function createLmsTeachRouter(store) {
             next(error);
         }
     });
-    router.post('/lms/assignments/:id/submissions', requireAuth, requireTenant, requirePerm('lms.learn'), (request, response, next) => {
+    router.post(['/lms/assignments/:id/submissions', '/student/assignments/:assignmentId/submit'], requireAuth, requireTenant, requirePerm('lms.learn'), (request, response, next) => {
         try {
-            const assignment = store.assignments.find((a) => a.id === request.params.id && a.institutionId === request.appAuth.institutionId);
+            const assignmentId = request.params.id ?? request.params.assignmentId;
+            const assignment = store.assignments.find((a) => a.id === assignmentId && a.institutionId === request.appAuth.institutionId);
             if (!assignment || assignment.status === 'DRAFT') {
                 throw notFound(getRequestId(request));
             }

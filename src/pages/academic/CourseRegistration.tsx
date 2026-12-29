@@ -39,6 +39,7 @@ interface RegistrationData {
   semester: { name: string };
   policy: { minCredits: number; maxCredits: number; registrationClosesAt: string | null };
   registeredCredits: number;
+  creditLimit: number;
   feeEligible: boolean;
   registrationOpen: boolean;
   registeredSlots: TimetableSlot[];
@@ -91,6 +92,8 @@ export default function CourseRegistration() {
     [data, selectedIds],
   );
   const creditTotal = (data?.registeredCredits ?? 0) + selectedItems.reduce((sum, item) => sum + item.course.credits, 0);
+  const creditLimit = data?.creditLimit ?? data?.policy.maxCredits ?? 0;
+  const creditsOverLimit = creditTotal > creditLimit;
   const clashes = useMemo(() => {
     if (!data) return [];
     const candidateSlots = [
@@ -163,8 +166,9 @@ export default function CourseRegistration() {
             </div>
             <div className="stat-card">
               <div className="stat-label">Credit load</div>
-              <div className="stat-value">{creditTotal} / {data.policy.maxCredits}</div>
+              <div className="stat-value">{creditTotal} / {creditLimit}</div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Minimum {data.policy.minCredits} credits</div>
+              <div className="progress-bar"><div className="progress-fill" style={{ width: `${Math.min(100, creditLimit > 0 ? creditTotal / creditLimit * 100 : 0)}%`, background: creditsOverLimit ? 'var(--rose-500)' : 'var(--indigo-500)' }} /></div>
             </div>
             <div className="stat-card">
               <div className="stat-label">Registration window</div>
@@ -173,6 +177,7 @@ export default function CourseRegistration() {
               </div>
               {data.policy.registrationClosesAt && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                 Closes {new Date(data.policy.registrationClosesAt).toLocaleDateString()}
+                {' · '}{Math.max(0, Math.ceil((Date.parse(data.policy.registrationClosesAt) - Date.now()) / 86_400_000))} days left
               </div>}
             </div>
             <div className="stat-card">
@@ -225,7 +230,7 @@ export default function CourseRegistration() {
             <button
               className="foundation-primary"
               type="button"
-              disabled={submitting || selectedIds.length === 0 || !data.feeEligible || !data.registrationOpen || clashes.length > 0}
+              disabled={submitting || selectedIds.length === 0 || !data.feeEligible || !data.registrationOpen || clashes.length > 0 || creditsOverLimit || creditTotal < data.policy.minCredits}
               onClick={() => void register()}
             >
               {submitting ? 'Registering…' : 'Register selected courses'}
