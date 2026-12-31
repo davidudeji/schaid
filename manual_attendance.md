@@ -1,12 +1,21 @@
 Schaid — Manual Attendance & Sheet Processing
 Product Requirements & Technical Implementation Specification
-Status: Proposed / Ready for engineering breakdown
+Status: Audited / Ready for phased engineering implementation
 Product: Schaid School ERP
 Module: Attendance Management
 Submodule: Manual Attendance & Sheet Processing
 Primary institution type: Tertiary institutions
 Target users: Institution administrators, department/faculty administrators, lecturers, authorized attendance officers
-Document version: 1.0
+Document version: 1.1
+
+## Revision 1.1 audit summary
+This revision resolves ambiguities found during repository and requirements review:
+- The frontend stack is now explicitly based on the existing React/TypeScript implementation, not Angular.
+- Runtime storage and queue decisions are separated from the authoritative domain model so the specification does not assume Prisma or Redis behavior that the repository may not implement.
+- Daily, lecture, examination and event sessions have explicit context requirements and a safe default for existing class-bound attendance sessions.
+- State transitions, idempotency, conflict handling, exclusions, token expiry and download/print auditing are made explicit.
+- OCR acceptance is defined as a measurable release gate rather than an inferred vendor capability.
+- The implementation deliverables now include a migration and rollback plan.
 1. Executive summary
 Manual Attendance & Sheet Processing extends Schaid's existing Attendance Management module. It enables authorized administrators to configure reusable attendance templates, generate printable attendance sheets and structured CSV/XLSX templates, distribute sheets to lecturers or attendance officers, and import completed paper sheets through checkbox-oriented OCR/OMR processing.
 
@@ -56,6 +65,15 @@ Teacher permissions	Teachers can generate and fill sheets assigned to them
 Data destination	Existing Schaid attendance domain
 Identity matching	Stable student identifier, never name-only matching
 The four attendance statuses are mutually exclusive for a student within one attendance session. A row with no selected status is treated as Unmarked, not automatically Absent. A row with multiple selected statuses is a validation exception.
+
+### 3.1 Repository and implementation constraints
+The following constraints are authoritative for this repository:
+- The frontend is React 19 + React Router + TypeScript, not Angular.
+- The backend is Express + Zod + a modular monolith API convention.
+- The application currently uses in-memory seeded runtime data with a Prisma/PostgreSQL schema maintained separately. Implementation of a production database-backed workflow must map both layers and must not write only to one.
+- Manual attendance must reuse the existing `AttendanceSession` and `AttendanceRecord` domain concepts; it must not introduce a second official attendance status model.
+- Existing attendance sessions are currently class-bound. A migration or separate academic context relation is required before daily, examination and event sessions can be represented outside a class; this must be decided in the domain-mapping phase.
+- Existing queue, Redis, object storage and provider implementations must be verified before the spec is translated into infrastructure dependencies. "Where available" is not an implementation decision.
 4. Users, roles and permissions
 Authorization must be enforced by the backend for every operation. Hiding UI controls is not authorization.
 4.1 Roles
@@ -388,6 +406,7 @@ Every generated output should have a manifest or metadata record containing:
 - schemaVersion
 - rosterSnapshotHash
 The manifest should be stored server-side and linked to the generated artifact. The PDF's QR code should contain only a signed or random opaque token that resolves to this record after authorization.
+- Sheet tokens must have an optional `expiresAt` policy set at generation. Expiry must block reuse for new imports and must not invalidate historical audit/import records.
 9. Paper sheet design and OMR requirements
 9.1 Recommended visual row
 No.	Student ID	Student name	Present	Absent	Late	Excused
@@ -553,14 +572,28 @@ Approver can:
 - View the original document and complete audit history.
 Approval must not be available while blocking exceptions remain. If an institution allows exceptions to be excluded, the approver must explicitly acknowledge the excluded count.
 11.4 Batch lifecycle
-UPLOADED → QUEUED → PROCESSING → REVIEW_REQUIRED → SUBMITTED → APPROVED → IMPORTED
+The only normal lifecycle is:
+
+`UPLOADED -> QUEUED -> PROCESSING -> REVIEW_REQUIRED -> SUBMITTED -> APPROVED -> IMPORTED`
 
 Alternative terminal/exception states:
 - FAILED
 - REJECTED
 - RETURNED_FOR_CORRECTION
 - CANCELLED
-Use explicit state-transition rules. Do not allow a client to set arbitrary status strings.
+
+Allowed transitions:
+- `UPLOADED -> QUEUED | FAILED | CANCELLED`
+- `QUEUED -> PROCESSING | FAILED | CANCELLED`
+- `PROCESSING -> REVIEW_REQUIRED | FAILED | CANCELLED`
+- `REVIEW_REQUIRED -> SUBMITTED | CANCELLED`
+- `SUBMITTED -> APPROVED | REJECTED | RETURNED_FOR_CORRECTION`
+- `RETURNED_FOR_CORRECTION -> REVIEW_REQUIRED | CANCELLED`
+- `APPROVED -> IMPORTED`
+- `FAILED -> QUEUED` only through an authorized/replayable retry
+
+Terminal states are `IMPORTED`, `REJECTED`, `CANCELLED`, and `FAILED` when no retry is available.
+Do not allow a client to set arbitrary status strings. Every transition must validate actor permission, institution scope, batch state and an optional idempotency key.
 12. Data model proposal
 Adapt names and relations to the existing Schaid Prisma schema. Reuse existing Institution, User, Student, Enrollment, Course, AcademicSession, Semester, Department, Faculty and Attendance models where available. Do not create duplicate student or attendance entities.
 12.1 AttendanceSheetTemplate
@@ -603,6 +636,18 @@ Unique constraint: (templateId, version).
 - expiresAt (optional)
 - artifactMetadata (JSON)
 Persist the roster snapshot or an immutable roster version so changes in enrolment after generation do not silently alter the meaning of a printed sheet.
+
+An implementation must also persist the resolved academic context required by the selected scenario. At minimum:
+- scenario type (DAILY, LECTURE, EXAMINATION, EVENT)
+- date and time
+- institution/campus
+- academic session and semester
+- faculty/department/programme/level or cohort
+- class/course and lecture identifier where applicable
+- examination/event identifier and sitting/venue where applicable
+- lecturer/invigilator/coordinator
+
+For a repository where `AttendanceSession` remains class-bound, extend the existing session model or introduce a validated context relation rather than encoding tenant context into free-text sheet fields.
 12.4 AttendanceImportBatch
 - id
 - institutionId
@@ -726,6 +771,10 @@ API rules
 - Enforce permissions and academic scope server-side.
 - Use pagination for lists and row results.
 - Use idempotency keys for generation, processing and commit operations where retries are possible.
+- Accept an `Idempotency-Key` header or an explicit request field for every mutation that may be retried.
+- Reusing an idempotency key must return the original result only when the institution, actor, method and canonical request payload match. Payload mismatch must return a stable conflict error.
+- The commit idempotency key must be unique per institution and batch and must be enforced at the database layer.
+- File hashes identify duplicate content; they do not replace sheet-instance, session and actor authorization.
 - Return stable error codes for validation, permission, duplicate and state-transition errors.
 - Do not return storage keys or raw signed tokens to unauthorized users.
 - Use background jobs for OCR and large document rendering.
@@ -816,7 +865,7 @@ Follow OWASP file-upload guidance:
 15.3 Auditability
 Audit:
 - Template creation, edits, publishing and archiving.
-- Sheet generation and download.
+- Sheet generation, download/print artifact access and print intent.
 - Upload, processing and processing failure.
 - OCR extraction and provider/version.
 - Row corrections and exclusions.
@@ -824,8 +873,9 @@ Audit:
 - Final attendance create/update.
 - Conflict resolution and administrative overrides.
 Audit logs must not be editable through normal application APIs.
+A physical print cannot be cryptographically proven by the application. The audit log must therefore distinguish `GENERATED`, `DOWNLOAD_AUTHORIZED`, `DOWNLOAD_COMPLETED` and `PRINT_PREVIEW_OPENED`, and must not claim that a printed copy was actually received or completed.
 16. Frontend requirements
-Use the existing Schaid Angular/TypeScript design system, shared components, route conventions and API client patterns. Do not introduce a separate visual system.
+Use the existing Schaid React/TypeScript design system, shared components, route conventions and API client patterns. Do not introduce a separate visual system.
 16.1 Main pages
 1. Manual Attendance Overview
    - Summary counts and action queue.
@@ -974,6 +1024,19 @@ Measure separately:
 - Unresolved/exception rate.
 - End-to-end correct attendance row rate.
 Do not ship automatic interpretation thresholds based only on vendor demo performance. Establish acceptance thresholds using the labelled corpus and institution-approved risk tolerance.
+
+### 20.3.1 Release gate
+Before production pilot approval, the institution and Schaid must sign off on a release report containing:
+- Corpus size and demographic/scan-condition coverage.
+- Exact dataset split and reproducible evaluation command.
+- Student ID exact-match accuracy and row-level accuracy.
+- Per-status precision, recall and false-positive rate.
+- Multi-mark/conflict detection recall.
+- Page and sheet-identification accuracy.
+- End-to-end correct-row rate and unresolved/exception rate.
+- Failure analysis for every unsupported scan condition.
+
+The system must not enable automatic pre-population outside the evaluated fixed-layout conditions. Human review remains mandatory. Numeric thresholds are institution-configurable and must be versioned with the evaluation report; vendor marketing metrics are not sufficient.
 20.4 Acceptance criteria
 Template configuration
 - Admin can create, preview, publish and archive a template.
@@ -1048,7 +1111,7 @@ Phase 4 — Pilot and hardening
 Exit condition: institution signs off on accuracy, workflow and operational readiness.
 22. Recommended technical choices
 Concern	Recommended approach
-Frontend	Existing Schaid Angular/TypeScript application and shared design system
+Frontend	Existing Schaid React/TypeScript application and shared design system
 API	Existing Node.js/Express modular monolith
 Validation	Zod
 Database	Existing PostgreSQL + Prisma schema
@@ -1081,14 +1144,16 @@ Malicious uploads	Allowlist, signature validation, size limits, private storage,
 OCR vendor outage	Queue retries, failure state, provider adapter and manual fallback
 Provider data exposure	Data minimization, institutional approval and provider retention review
 24. Open decisions before production
-These are configuration/policy decisions, not blockers to building the initial template and generation foundation:
-1. Whether faculty/department administrators can publish their own scoped templates or only institution administrators can publish.
-2. Whether a lecturer can submit multiple sheets for one session or only one final batch.
-3. Whether the institution permits an approved manual import to replace an existing digital attendance record.
-4. The institution's retention period for original scans and generated artifacts.
-5. Whether the first pilot uses a locally hosted OCR/OMR pipeline or a managed provider.
-6. Whether event/examination attendance requires a distinct approval chain from lecture attendance.
-Use safe defaults until an institution administrator explicitly configures otherwise.
+These are institution configuration/policy decisions. Each must be persisted and audited; none may be inferred from a user's role at runtime.
+
+| Decision | Safe default | Requirement to change |
+|---|---|---|
+| Scoped template publishing | Institution administrators only; faculty/department publishing disabled | Institution policy grant plus scoped permission |
+| Multiple sheets/import batches per session | One APPROVED/IMPORTED batch per sheet instance; corrective batches require a parent batch and explicit conflict resolution | Institution-configured allow-multiple policy |
+| Digital/manual conflict replacement | Never replace silently; approver must explicitly choose replacement | Institution policy plus approver permission and reason |
+| Source scan retention | Configurable, with no default longer than the institution's active privacy policy; original remains immutable until retention expires | Institution retention policy and deletion audit |
+| OCR provider | Local/fixed-layout benchmark first; no external provider enabled by default | Institution privacy approval and DPA/procurement review |
+| Examination/event approval chain | Same separation of duties and approval rules as lecture attendance, unless a stricter policy is configured | Institution policy |
 25. External technical references
 These references inform implementation choices and should be rechecked during engineering:
 - Google Document AI — Form Parser: extraction of text, tables, key-value pairs and checkbox selection marks.
@@ -1245,6 +1310,8 @@ B.2 Required deliverables from the coding agent
 - Codebase Discovery Report.
 - Architecture and navigation plan.
 - Database schema/migration plan.
+- Forward migration and rollback procedure, including data backfill and verification queries.
+- Domain-mapping decision for any attendance scenario that cannot be represented by the existing class-bound attendance session.
 - Permission matrix mapped to actual roles/permissions.
 - Implemented frontend routes and nested navigation.
 - Implemented backend endpoints/services/workers.

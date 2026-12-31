@@ -51,6 +51,8 @@ interface ImportRow {
   validationFlags: string[];
   isExcluded: boolean;
   reviewReason?: string;
+  originalStatus?: Status;
+  conflictResolution?: 'KEEP_EXISTING' | 'REPLACE_EXISTING';
 }
 
 interface ImportBatch {
@@ -91,7 +93,7 @@ export default function ManualAttendance() {
   const [templateForm, setTemplateForm] = useState({ name: '', title: 'LECTURE ATTENDANCE REGISTER', category: 'LECTURE', orientation: 'PORTRAIT' });
   const [sheetForm, setSheetForm] = useState({ templateId: '', classId: '', attendanceDate: new Date().toISOString().slice(0, 10) });
   const [generatedSheet, setGeneratedSheet] = useState<Sheet | null>(null);
-  const [uploadForm, setUploadForm] = useState({ sheetInstanceId: '', fileName: '', mimeType: 'application/pdf', fileSize: 0 });
+  const [uploadForm, setUploadForm] = useState({ sheetInstanceId: '', fileName: '', mimeType: 'application/pdf', fileSize: 0, fileSha256: '' });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -152,12 +154,12 @@ export default function ManualAttendance() {
     }
   }
 
-  async function setTemplateState(templateId: string, action: 'publish' | 'archive') {
+  async function setTemplateState(templateId: string, action: 'preview' | 'publish' | 'archive') {
     setError('');
     setSuccess('');
     try {
       await apiFetch(`/attendance/manual/templates/${templateId}/${action}`, { method: 'POST', body: '{}' });
-      setSuccess(action === 'publish' ? 'Template published.' : 'Template archived.');
+      setSuccess(action === 'publish' ? 'Template published.' : action === 'archive' ? 'Template archived.' : 'Template preview generated and OCR readiness confirmed.');
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Template action failed.');
@@ -183,12 +185,13 @@ export default function ManualAttendance() {
   }
 
   function csvForSheet(sheet: Sheet) {
+    const safeCell = (value: string) => /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
     const header = ['sheet_reference', 'attendance_session_id', 'student_id', 'student_name', 'status'];
     const rows = sheet.rosterSnapshot.map((student) => [
-      sheet.referenceCode,
-      sheet.attendanceSessionId,
-      student.studentNumber,
-      student.name,
+      safeCell(sheet.referenceCode),
+      safeCell(sheet.attendanceSessionId),
+      safeCell(student.studentNumber),
+      safeCell(student.name),
       '',
     ]);
     return [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -224,8 +227,9 @@ export default function ManualAttendance() {
         method: 'POST',
         body: JSON.stringify(uploadForm),
       });
-      setSelectedBatch(response.batch);
-      setSuccess('Upload accepted. Human review is required before attendance can be imported.');
+      const processed = await apiFetch<{ batch: ImportBatch }>(`/attendance/manual/imports/${response.batch.id}/process`, { method: 'POST', body: '{}' });
+      setSelectedBatch(processed.batch);
+      setSuccess('Upload processed. Human review is required before attendance can be imported.');
       await load();
       setTab('review');
     } catch (err) {
@@ -243,13 +247,13 @@ export default function ManualAttendance() {
     }
   }
 
-  async function updateRow(rowId: string, finalStatus: Status, isExcluded = false) {
+  async function updateRow(rowId: string, finalStatus: Status, isExcluded = false, conflictResolution?: 'KEEP_EXISTING' | 'REPLACE_EXISTING') {
     if (!selectedBatch) return;
     setError('');
     try {
       await apiFetch(`/attendance/manual/imports/${selectedBatch.id}/rows/${rowId}`, {
         method: 'PATCH',
-        body: JSON.stringify({ finalStatus, isExcluded }),
+        body: JSON.stringify({ finalStatus, isExcluded, conflictResolution }),
       });
       await refreshBatch(selectedBatch.id);
     } catch (err) {
@@ -379,7 +383,12 @@ export default function ManualAttendance() {
                     <td><span className="foundation-status">{template.status}</span></td>
                     {canManage && (
                       <td style={{ display: 'flex', gap: 6 }}>
-                        {template.status === 'DRAFT' && <button type="button" className="foundation-secondary" onClick={() => void setTemplateState(template.id, 'publish')}>Publish</button>}
+                        {template.status === 'DRAFT' && (
+                          <>
+                            <button type="button" className="foundation-secondary" onClick={() => void setTemplateState(template.id, 'preview')}>Preview</button>
+                            <button type="button" className="foundation-primary" onClick={() => void setTemplateState(template.id, 'publish')}>Publish</button>
+                          </>
+                        )}
                         {template.status === 'PUBLISHED' && <button type="button" className="foundation-secondary" onClick={() => void setTemplateState(template.id, 'archive')}><Archive size={13} /> Archive</button>}
                       </td>
                     )}
@@ -443,15 +452,19 @@ export default function ManualAttendance() {
               <option value="">Select generated sheet</option>
               {sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.referenceCode}</option>)}
             </select>
-            <input className="foundation-input" type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(event) => {
+            <input className="foundation-input" type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={async (event) => {
               const file = event.target.files?.[0];
               if (file) {
                 const mimeType = file.type === 'image/jpg' ? 'image/jpeg' : file.type;
+                const bytes = new Uint8Array(await file.arrayBuffer());
+                const digest = await crypto.subtle.digest('SHA-256', bytes);
+                const fileSha256 = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');
                 setUploadForm({
                   ...uploadForm,
                   fileName: file.name,
                   mimeType: ['application/pdf', 'image/jpeg', 'image/png'].includes(mimeType) ? mimeType : 'application/pdf',
                   fileSize: file.size,
+                  fileSha256,
                 });
               }
             }} required />
@@ -495,7 +508,7 @@ export default function ManualAttendance() {
                 </div>
                 {unresolvedCount > 0 && <div className="auth-notice" style={{ margin: 12, borderColor: 'var(--amber-500)' }}><AlertTriangle size={15} /> Resolve or exclude {unresolvedCount} remaining row(s) before submission.</div>}
                 <table className="foundation-table">
-                  <thead><tr><th>Row</th><th>Student ID</th><th>Detected status</th><th>Final status</th><th>Flags</th><th>Action</th></tr></thead>
+                  <thead><tr><th>Row</th><th>Student ID</th><th>Detected status</th><th>Final status</th><th>Conflict</th><th>Flags</th><th>Action</th></tr></thead>
                   <tbody>
                     {selectedBatch.rows.map((row) => (
                       <tr key={row.id}>
@@ -503,9 +516,16 @@ export default function ManualAttendance() {
                         <td>{row.extractedStudentIdentifier}</td>
                         <td>{row.provisionalStatus}</td>
                         <td>
-                          <select className="foundation-input" value={row.finalStatus ?? 'UNMARKED'} disabled={!['REVIEW_REQUIRED', 'RETURNED_FOR_CORRECTION'].includes(selectedBatch.status)} onChange={(event) => void updateRow(row.id, event.target.value as Status, row.isExcluded)}>
+                          <select className="foundation-input" value={row.finalStatus ?? 'UNMARKED'} disabled={!['REVIEW_REQUIRED', 'RETURNED_FOR_CORRECTION'].includes(selectedBatch.status)} onChange={(event) => void updateRow(row.id, event.target.value as Status, row.isExcluded, row.conflictResolution)}>
                             <option value="UNMARKED">Unmarked</option>
                             {['PRESENT', 'ABSENT', 'LATE', 'EXCUSED'].map((status) => <option key={status} value={status}>{status}</option>)}
+                          </select>
+                        </td>
+                        <td>
+                          <select className="foundation-input" value={row.conflictResolution ?? ''} disabled={!['REVIEW_REQUIRED', 'RETURNED_FOR_CORRECTION'].includes(selectedBatch.status)} onChange={(event) => void updateRow(row.id, row.finalStatus ?? 'UNMARKED', row.isExcluded, event.target.value as 'KEEP_EXISTING' | 'REPLACE_EXISTING')}>
+                            <option value="">Resolve if conflict</option>
+                            <option value="KEEP_EXISTING">Keep existing</option>
+                            <option value="REPLACE_EXISTING">Replace existing</option>
                           </select>
                         </td>
                         <td>{row.validationFlags.join(', ') || '—'}</td>

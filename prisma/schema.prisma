@@ -121,6 +121,26 @@ enum AttendanceStatus {
   EXCUSED
 }
 
+enum AttendanceSheetTemplateStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AttendanceImportBatchStatus {
+  UPLOADED
+  QUEUED
+  PROCESSING
+  REVIEW_REQUIRED
+  SUBMITTED
+  APPROVED
+  IMPORTED
+  FAILED
+  REJECTED
+  RETURNED_FOR_CORRECTION
+  CANCELLED
+}
+
 enum EmployeeClockEventType {
   CLOCK_IN
   CLOCK_OUT
@@ -278,6 +298,9 @@ model Institution {
   gradeScores           GradeScore[]
   gradeSheets           GradeSheet[]
   academicResults       AcademicResult[]
+  manualAttendanceTemplates AttendanceSheetTemplate[]
+  manualAttendanceSheets AttendanceSheetInstance[]
+  manualAttendanceImports AttendanceImportBatch[]
   studentFeeAccounts    StudentFeeAccount[]
   creditWaivers         CreditOverloadWaiver[]
   courseChangeRequests  CourseChangeRequest[]
@@ -940,6 +963,8 @@ model AttendanceSession {
   classOffering        ClassOffering           @relation(fields: [classId], references: [id], onDelete: Cascade)
   location             AttendanceBranch?       @relation(fields: [locationId], references: [id], onDelete: SetNull)
   records              AttendanceRecord[]
+  manualSheets         AttendanceSheetInstance[]
+  manualImports        AttendanceImportBatch[]
   createdAt            DateTime                @default(now())
 
   @@index([institutionId, classId, sessionDate])
@@ -1374,4 +1399,139 @@ model ResearchTag {
   project   ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, name])
+}
+
+model AttendanceSheetTemplate {
+  id               String                        @id @default(cuid())
+  institutionId    String
+  name             String
+  description      String?
+  category         String
+  scopeConfig      Json                          @default("{}")
+  status           AttendanceSheetTemplateStatus @default(DRAFT)
+  createdById      String
+  createdAt        DateTime                      @default(now())
+  updatedAt        DateTime                      @updatedAt
+  institution      Institution                   @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  versions         AttendanceSheetTemplateVersion[]
+  sheets           AttendanceSheetInstance[]
+
+  @@index([institutionId, status])
+}
+
+model AttendanceSheetTemplateVersion {
+  id              String                  @id @default(cuid())
+  templateId      String
+  version         Int
+  titleConfig     Json                    @default("{}")
+  metadataFields  Json                    @default("[]")
+  columns         Json                    @default("[]")
+  pageConfig      Json                    @default("{}")
+  ocrLayout       Json                    @default("{}")
+  schemaVersion   String                  @default("1.1")
+  previewConfirmed Boolean                @default(false)
+  publishedAt     DateTime?
+  createdById     String
+  createdAt       DateTime                @default(now())
+  template        AttendanceSheetTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, version])
+  @@index([templateId, publishedAt])
+}
+
+model AttendanceSheetInstance {
+  id                  String             @id @default(cuid())
+  institutionId       String
+  templateId          String
+  templateVersionId   String
+  attendanceSessionId String
+  referenceCode       String
+  sheetTokenHash      String
+  rosterSnapshotHash  String
+  rosterSnapshot      Json
+  academicContext     Json               @default("{}")
+  pageCount           Int                @default(1)
+  artifactMetadata    Json               @default("{}")
+  generatedById       String
+  generatedAt         DateTime           @default(now())
+  expiresAt           DateTime?
+  institution         Institution        @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  template            AttendanceSheetTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  attendanceSession   AttendanceSession  @relation(fields: [attendanceSessionId], references: [id], onDelete: Restrict)
+  imports             AttendanceImportBatch[]
+
+  @@unique([institutionId, referenceCode])
+  @@unique([institutionId, sheetTokenHash])
+  @@index([institutionId, attendanceSessionId])
+  @@index([institutionId, generatedById])
+}
+
+model AttendanceImportBatch {
+  id                  String                    @id @default(cuid())
+  institutionId       String
+  attendanceSessionId String
+  sheetInstanceId     String?
+  uploadedById        String
+  status              AttendanceImportBatchStatus @default(UPLOADED)
+  idempotencyKey      String?
+  originalFileKey     String?
+  originalFileName    String
+  mimeType            String
+  fileSize            Int
+  fileSha256          String
+  pageCount           Int                       @default(1)
+  processorProvider   String?
+  processorVersion    String?
+  processingStartedAt DateTime?
+  processingCompletedAt DateTime?
+  submittedAt         DateTime?
+  approvedById        String?
+  approvedAt          DateTime?
+  importedAt          DateTime?
+  rejectionReason     String?
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+  institution         Institution               @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  attendanceSession   AttendanceSession         @relation(fields: [attendanceSessionId], references: [id], onDelete: Restrict)
+  sheetInstance       AttendanceSheetInstance?  @relation(fields: [sheetInstanceId], references: [id], onDelete: SetNull)
+  rows                AttendanceImportRow[]
+
+  @@unique([institutionId, fileSha256, sheetInstanceId])
+  @@unique([institutionId, idempotencyKey])
+  @@index([institutionId, status])
+  @@index([institutionId, attendanceSessionId])
+  @@index([institutionId, uploadedById])
+}
+
+model AttendanceImportRow {
+  id                      String  @id @default(cuid())
+  batchId                 String
+  pageNumber              Int
+  rowNumber               Int
+  expectedMembershipId    String?
+  matchedMembershipId     String?
+  extractedStudentIdentifier String
+  presentState            Boolean @default(false)
+  absentState             Boolean @default(false)
+  lateState               Boolean @default(false)
+  excusedState            Boolean @default(false)
+  presentConfidence       Float?
+  absentConfidence        Float?
+  lateConfidence          Float?
+  excusedConfidence       Float?
+  provisionalStatus       String
+  finalStatus             String?
+  validationFlags         Json    @default("[]")
+  isExcluded              Boolean @default(false)
+  reviewReason            String?
+  originalStatus          String?
+  conflictResolution      String?
+  reviewedById            String?
+  reviewedAt              DateTime?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+  batch                   AttendanceImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, pageNumber, rowNumber])
+  @@index([batchId, matchedMembershipId])
 }

@@ -603,6 +603,8 @@ export interface SchaidStore {
     version: number;
     title: string;
     orientation: 'PORTRAIT' | 'LANDSCAPE';
+    scopeConfig?: Record<string, unknown>;
+    previewConfirmed?: boolean;
     createdById: string;
     createdAt: string;
     updatedAt: string;
@@ -618,6 +620,10 @@ export interface SchaidStore {
     sheetTokenHash: string;
     rosterSnapshotHash: string;
     rosterSnapshot: Array<{ membershipId: string; studentNumber: string; name: string }>;
+    academicContext?: Record<string, unknown>;
+    pageCount: number;
+    artifactMetadata?: Record<string, unknown>;
+    expiresAt?: string;
     generatedById: string;
     generatedAt: string;
   }>;
@@ -628,6 +634,11 @@ export interface SchaidStore {
     attendanceSessionId: string;
     uploadedById: string;
     status: 'UPLOADED' | 'QUEUED' | 'PROCESSING' | 'REVIEW_REQUIRED' | 'SUBMITTED' | 'APPROVED' | 'IMPORTED' | 'FAILED' | 'REJECTED' | 'RETURNED_FOR_CORRECTION' | 'CANCELLED';
+    idempotencyKey?: string;
+    processorProvider?: string;
+    processorVersion?: string;
+    processingStartedAt?: string;
+    processingCompletedAt?: string;
     originalFileName: string;
     mimeType: string;
     fileSize: number;
@@ -646,6 +657,8 @@ export interface SchaidStore {
       validationFlags: string[];
       isExcluded: boolean;
       reviewReason?: string;
+      originalStatus?: 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED';
+      conflictResolution?: 'KEEP_EXISTING' | 'REPLACE_EXISTING';
     }>;
     submittedAt?: string;
     approvedById?: string;
@@ -1268,6 +1281,7 @@ export function createSeededStore(options: { includeSampleData?: boolean } = {})
         version: 1,
         title: 'LECTURE ATTENDANCE REGISTER',
         orientation: 'PORTRAIT',
+        previewConfirmed: true,
         createdById: 'usr_admin',
         createdAt: '2026-09-01T08:00:00.000Z',
         updatedAt: '2026-09-01T08:00:00.000Z',

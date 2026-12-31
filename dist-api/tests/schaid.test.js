@@ -188,6 +188,87 @@ test('API Acceptance: HR attendance aggregation and correction decisions', async
         });
     }
 });
+test('Manual attendance: generate, review, submit and import into existing attendance records', async () => {
+    const { server, api } = await startTestServer();
+    try {
+        const adminLogin = await api('/auth/login', {
+            method: 'POST',
+            body: JSON.stringify({ email: 'admin@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_unn' }),
+        });
+        const lecturerLogin = await api('/auth/login', {
+            method: 'POST',
+            body: JSON.stringify({ email: 'lecturer@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_unn' }),
+        });
+        const adminToken = adminLogin.data.accessToken;
+        const lecturerToken = lecturerLogin.data.accessToken;
+        const templateCreate = await api('/attendance/manual/templates', {
+            method: 'POST',
+            token: adminToken,
+            body: JSON.stringify({ name: 'Lecture Register Test', title: 'LECTURE ATTENDANCE REGISTER', category: 'LECTURE', orientation: 'PORTRAIT' }),
+        });
+        assert.equal(templateCreate.status, 201);
+        const templateId = templateCreate.data.template.id;
+        await api(`/attendance/manual/templates/${templateId}/preview`, { method: 'POST', token: adminToken, body: '{}' });
+        const published = await api(`/attendance/manual/templates/${templateId}/publish`, { method: 'POST', token: adminToken, body: '{}' });
+        assert.equal(published.status, 200);
+        const generated = await api('/attendance/manual/sheets/generate', {
+            method: 'POST',
+            token: lecturerToken,
+            body: JSON.stringify({
+                templateId,
+                classId: 'cls_cs301_a',
+                attendanceDate: '2026-12-31',
+                scenario: 'LECTURE',
+            }),
+        });
+        assert.equal(generated.status, 201);
+        const sheet = generated.data.sheet;
+        const uploaded = await api('/attendance/manual/imports', {
+            method: 'POST',
+            token: lecturerToken,
+            body: JSON.stringify({
+                sheetInstanceId: sheet.id,
+                fileName: 'completed-sheet.pdf',
+                mimeType: 'application/pdf',
+                fileSize: 1024,
+                idempotencyKey: 'manual-import-test-key',
+            }),
+        });
+        assert.equal(uploaded.status, 201);
+        const batchId = uploaded.data.batch.id;
+        const processed = await api(`/attendance/manual/imports/${batchId}/process`, { method: 'POST', token: lecturerToken, body: '{}' });
+        assert.equal(processed.status, 200);
+        assert.equal(processed.data.batch.status, 'REVIEW_REQUIRED');
+        for (const row of processed.data.batch.rows) {
+            const corrected = await api(`/attendance/manual/imports/${batchId}/rows/${row.id}`, {
+                method: 'PATCH',
+                token: lecturerToken,
+                body: JSON.stringify({ finalStatus: 'PRESENT', isExcluded: false }),
+            });
+            assert.equal(corrected.status, 200);
+        }
+        const submitted = await api(`/attendance/manual/imports/${batchId}/submit`, { method: 'POST', token: lecturerToken, body: '{}' });
+        assert.equal(submitted.status, 200);
+        assert.equal(submitted.data.batch.status, 'SUBMITTED');
+        const approved = await api(`/attendance/manual/imports/${batchId}/approve`, {
+            method: 'POST',
+            token: adminToken,
+            body: JSON.stringify({ reason: 'Reviewed against the completed sheet' }),
+        });
+        assert.equal(approved.status, 200);
+        assert.equal(approved.data.batch.status, 'IMPORTED');
+        const repeated = await api(`/attendance/manual/imports/${batchId}/approve`, {
+            method: 'POST',
+            token: adminToken,
+            body: '{}',
+        });
+        assert.equal(repeated.status, 200);
+        assert.equal(repeated.data.duplicate, true);
+    }
+    finally {
+        await new Promise((resolve) => server.close(() => resolve()));
+    }
+});
 test('API Acceptance: Personal tasks are tenant and owner scoped', async () => {
     const { server, api } = await startTestServer();
     try {

@@ -14,6 +14,7 @@ import { createHrAttendanceRouter } from './routes/hrAttendance.js';
 import { createAttendanceRouter } from './routes/attendance.js';
 import { createPersonalTasksRouter } from './routes/personalTasks.js';
 import { createAcademicRouter } from './routes/academic.js';
+import { createManualAttendanceRouter } from './routes/manualAttendance.js';
 export function createApp(store = createSeededStore()) {
     const app = express();
     const corsOrigin = process.env.CORS_ORIGIN ?? 'http://localhost:5173';
@@ -41,6 +42,7 @@ export function createApp(store = createSeededStore()) {
     app.use('/api/v1', createAttendanceRouter(store));
     app.use('/api/v1', createPersonalTasksRouter(store));
     app.use('/api/v1', createAcademicRouter(store));
+    app.use('/api/v1', createManualAttendanceRouter(store));
     if (process.env.NODE_ENV === 'production') {
         const frontendPath = resolve(process.cwd(), 'dist');
         app.use(express.static(frontendPath));
