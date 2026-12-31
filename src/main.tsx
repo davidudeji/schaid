@@ -5,6 +5,7 @@ import { AuthProvider } from './lib/auth.tsx';
 import App from './App.tsx';
 import './index.css';
 import './styles/brand-theme.css';
+import './styles/marketing-site.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {

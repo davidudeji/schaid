@@ -1,6 +1,8 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Layout from './components/layout/Layout';
 import LandingPage from './pages/LandingPage';
+import ResourcesPage from './pages/ResourcesPage';
+import GuidePage from './pages/GuidePage';
 
 // Pages
 import Dashboard from './pages/Dashboard';
@@ -50,6 +52,8 @@ export default function App() {
       <Routes>
         {/* Landing page at root */}
         <Route path="/" element={<LandingPage />} />
+        <Route path="/resources" element={<ResourcesPage />} />
+        <Route path="/guides/:slug" element={<GuidePage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/accept-invitation" element={<AcceptInvitation />} />
         <Route path="/reset-password" element={<RequestPasswordReset />} />

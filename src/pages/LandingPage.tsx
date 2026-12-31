@@ -1,146 +1,165 @@
+import { ArrowDown, ArrowRight, BookOpen, CalendarDays, FlaskConical, Layers3, LockKeyhole, UsersRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import {
-  ArrowRight,
-  BookOpen,
-  CalendarDays,
-  CircleCheck,
-  FlaskConical,
-  ShieldCheck,
-  UserRoundCheck,
-  WalletCards,
-} from 'lucide-react';
 import schaidLogo from '../assets/schaid.png';
+import { trackContentCta } from '../lib/contentMarketing';
+
+const workflows = [
+  {
+    number: '01',
+    icon: Layers3,
+    title: 'Build the academic foundation',
+    description: 'Organize sessions, semesters, faculties, departments, programmes, and courses in one institution workspace.',
+    label: 'Academic structure',
+  },
+  {
+    number: '02',
+    icon: CalendarDays,
+    title: 'Bring teaching into the same flow',
+    description: 'Connect course activity with class schedules, learning materials, assignments, attendance, and assessment.',
+    label: 'Teaching & learning',
+  },
+  {
+    number: '03',
+    icon: FlaskConical,
+    title: 'Keep research work connected',
+    description: 'Give projects a shared home for people, milestones, files, references, supervisor feedback, and review.',
+    label: 'Research workspace',
+  },
+];
 
 export default function LandingPage() {
   return (
-    <div className="brand-landing">
-      <nav className="brand-nav" aria-label="Primary navigation">
-        <div className="brand-nav-inner">
-          <Link to="/" className="brand-wordmark" aria-label="Schaid home">
-            <img src={schaidLogo} alt="" className="schaid-logo-img" />
+    <div className="public-site">
+      <a className="public-skip-link" href="#main-content">Skip to content</a>
+      <nav className="public-nav" aria-label="Primary navigation">
+        <div className="public-nav-inner">
+          <Link to="/" className="public-wordmark" aria-label="Schaid home">
+            <img src={schaidLogo} alt="Schaid" />
           </Link>
-
-          <div className="brand-nav-links">
-            <a className="brand-nav-link" href="#capabilities">Platform</a>
+          <div className="public-nav-links">
+            <a href="#how-it-works">How it works</a>
+            <Link to="/resources">Resources</Link>
           </div>
-
-          <div className="brand-nav-actions">
-            <Link className="brand-btn-primary" to="/login">
-              Sign in <ArrowRight size={15} />
-            </Link>
-          </div>
+          <Link
+            className="public-nav-cta"
+            to="/login"
+            onClick={() => trackContentCta({ pageSlug: '/', location: 'hero', variant: 'sign_in', category: 'homepage' })}
+          >
+            Sign in <ArrowRight size={16} aria-hidden="true" />
+          </Link>
         </div>
       </nav>
 
-      <header className="brand-hero">
-        <div className="brand-hero-inner">
-          <div className="brand-hero-copy">
-            <div className="brand-eyebrow">
-              <ShieldCheck size={14} /> Multi-institution school operating platform
+      <main id="main-content">
+        <header className="public-hero">
+          <div className="public-hero-inner">
+            <div className="public-hero-copy">
+              <p className="public-eyebrow"><span /> A connected academic workspace</p>
+              <h1>Make room for <em>the work</em> that moves learning forward.</h1>
+              <p className="public-hero-description">
+                Schaid brings academic administration, teaching, and research into one secure workspace for your institution.
+              </p>
+              <div className="public-hero-actions">
+                <Link
+                  className="public-button-primary"
+                  to="/login"
+                  onClick={() => trackContentCta({ pageSlug: '/', location: 'hero', variant: 'open_workspace', category: 'homepage' })}
+                >
+                  Open your workspace <ArrowRight size={16} aria-hidden="true" />
+                </Link>
+                <a className="public-text-link" href="#how-it-works">
+                  See how it fits together <ArrowDown size={15} aria-hidden="true" />
+                </a>
+              </div>
+              <p className="public-friction-note"><LockKeyhole size={13} aria-hidden="true" /> For invited institution members</p>
             </div>
-            <h1 className="brand-hero-title">
-              One system for <span className="brand-hero-accent">every school operation.</span>
-            </h1>
-            <p className="brand-hero-desc">
-              Connect admissions, academics, finance, teaching, and institutional governance in one secure,
-              tenant-isolated workspace built to scale.
-            </p>
-            <div className="brand-hero-actions">
-              <Link className="brand-btn-primary" to="/login">
-                Open Schaid <ArrowRight size={15} />
-              </Link>
-              <a className="brand-btn-secondary" href="#capabilities">
-                View platform
-              </a>
+
+            <div className="public-hero-art" aria-label="Illustration of connected academic workflows">
+              <div className="public-art-caption"><span>THE INSTITUTION WORKSPACE</span><span>01 — 03</span></div>
+              <div className="public-art-map">
+                <div className="public-art-axis" aria-hidden="true" />
+                <div className="public-art-node public-art-node-main">
+                  <span className="public-art-node-mark" aria-hidden="true">S</span>
+                  <div><strong>One institution</strong><span>One connected workspace</span></div>
+                  <span className="public-art-node-mark">S</span>
+                </div>
+                <div className="public-art-node public-art-node-academic">
+                  <span className="public-art-icon"><Layers3 size={17} /></span>
+                  <div><strong>Academic structure</strong><span>Programmes · courses · terms</span></div>
+                  <span className="public-art-index">01</span>
+                </div>
+                <div className="public-art-node public-art-node-teaching">
+                  <span className="public-art-icon"><BookOpen size={17} /></span>
+                  <div><strong>Teaching &amp; learning</strong><span>Classes · materials · assessment</span></div>
+                  <span className="public-art-index">02</span>
+                </div>
+                <div className="public-art-node public-art-node-research">
+                  <span className="public-art-icon"><FlaskConical size={17} /></span>
+                  <div><strong>Research workspace</strong><span>Projects · references · review</span></div>
+                  <span className="public-art-index">03</span>
+                </div>
+              </div>
+              <div className="public-art-foot"><span>CONNECTED BY DESIGN</span><span>ACADEMIC LIFE, IN CONTEXT</span></div>
             </div>
           </div>
+          <div className="public-hero-rule"><span>ACADEMICS</span><span>TEACHING</span><span>RESEARCH</span><span>ONE SECURE WORKSPACE</span></div>
+        </header>
 
-          <div className="brand-hero-preview" aria-label="Schaid platform preview">
-            <div className="brand-preview-topbar">
-              <div className="brand-preview-brand"><img src={schaidLogo} alt="" /></div>
-              <span>Institution workspace</span>
+        <section className="public-section public-workflows" id="how-it-works" aria-labelledby="workflows-title">
+          <div className="public-section-intro">
+            <p className="public-eyebrow">A clearer way to work</p>
+            <h2 id="workflows-title">The parts of academic life, <em>working together.</em></h2>
+            <p>Start with the institution's structure. Give teaching and research a place within it. Keep the connections visible as work moves forward.</p>
+          </div>
+          <div className="public-workflow-list">
+            {workflows.map(({ number, icon: Icon, title, description, label }) => (
+              <article className="public-workflow-row" key={number}>
+                <span className="public-workflow-number">{number}</span>
+                <span className="public-workflow-icon"><Icon size={20} aria-hidden="true" /></span>
+                <div className="public-workflow-copy">
+                  <span className="public-workflow-label">{label}</span>
+                  <h3>{title}</h3>
+                  <p>{description}</p>
+                </div>
+                <span className="public-workflow-arrow" aria-hidden="true"><ArrowRight size={18} /></span>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="public-trust-band" aria-labelledby="trust-title">
+          <div className="public-trust-inner">
+            <div className="public-trust-heading">
+              <span className="public-eyebrow">Built with care for institutional work</span>
+              <h2 id="trust-title">Clear boundaries. <em>Traceable work.</em></h2>
             </div>
-            <div className="brand-preview-content">
-              <div className="brand-preview-heading">
-                <div><span>Institution overview</span><strong>Workspace preview</strong></div>
-                <span className="brand-preview-status"><CircleCheck size={13} /> Ready to connect</span>
-              </div>
-              <div className="brand-preview-metrics">
-                <div><span>Students</span><strong>—</strong><small>Institution records</small></div>
-                <div><span>Classes</span><strong>—</strong><small>Academic records</small></div>
-                <div><span>Finance</span><strong>—</strong><small>Finance records</small></div>
-              </div>
-              <div className="brand-preview-grid">
-                <div className="brand-preview-chart">
-                  <div><span>Academic activity</span><strong>No records yet</strong></div>
-                  <p style={{ margin: '24px 0 0', color: 'var(--text-muted)', fontSize: 12 }}>Live activity appears when your institution data is connected.</p>
-                </div>
-                <div className="brand-preview-list">
-                  <div><CalendarDays size={14} /><span>Timetable</span><strong>—</strong></div>
-                  <div><CalendarDays size={14} /><span>Attendance</span><strong>—</strong></div>
-                  <div><CalendarDays size={14} /><span>Assessments</span><strong>—</strong></div>
-                </div>
-              </div>
+            <div className="public-trust-points">
+              <article><LockKeyhole size={19} aria-hidden="true" /><div><h3>Institution-scoped access</h3><p>Memberships and permissions govern access to institution workspaces.</p></div></article>
+              <article><UsersRound size={19} aria-hidden="true" /><div><h3>Roles with context</h3><p>Administrators, lecturers, students, and researchers work in relevant roles.</p></div></article>
+              <article><BookOpen size={19} aria-hidden="true" /><div><h3>Research references you can verify</h3><p>Citations use stored bibliographic details; missing information is not made up.</p></div></article>
             </div>
           </div>
-        </div>
-      </header>
+        </section>
 
-      <section className="brand-section" id="capabilities" aria-labelledby="capabilities-heading">
-        <div className="brand-section-head">
-          <span>Core Capabilities</span>
-          <h2 id="capabilities-heading">Built for institutional governance</h2>
-        </div>
-
-        <div className="brand-grid-3">
-          <Link className="brand-card" to="/app/platform/institutions">
-            <span className="brand-card-icon"><ShieldCheck size={20} /></span>
-            <h3>Secure multi-tenancy</h3>
-            <p>Independent institutions, server-side tenant isolation, role-based access, and append-only audit records.</p>
-            <span className="brand-card-link">Institution controls <ArrowRight size={14} /></span>
+        <section className="public-resource-teaser" aria-labelledby="resource-title">
+          <div>
+            <p className="public-eyebrow">The Schaid field guide</p>
+            <h2 id="resource-title">Practical notes for the work behind the classroom.</h2>
+          </div>
+          <Link
+            to="/resources"
+            className="public-text-link"
+            onClick={() => trackContentCta({ pageSlug: '/', location: 'bottom_banner', variant: 'browse_resources', category: 'homepage' })}
+          >
+            Browse the resource library <ArrowRight size={16} aria-hidden="true" />
           </Link>
+        </section>
+      </main>
 
-          <Link className="brand-card" to="/app/admin/admissions">
-            <span className="brand-card-icon"><UserRoundCheck size={20} /></span>
-            <h3>Admissions &amp; enrollment</h3>
-            <p>Application pipelines, document verification, entrance scheduling, offers, and student onboarding.</p>
-            <span className="brand-card-link">Manage admissions <ArrowRight size={14} /></span>
-          </Link>
-
-          <Link className="brand-card" to="/app/academic/courses">
-            <span className="brand-card-icon"><CalendarDays size={20} /></span>
-            <h3>Academic operations</h3>
-            <p>Sessions, semesters, courses, timetables, attendance, examinations, grading, and approval workflows.</p>
-            <span className="brand-card-link">Open academics <ArrowRight size={14} /></span>
-          </Link>
-
-          <Link className="brand-card" to="/app/finance/fees">
-            <span className="brand-card-icon"><WalletCards size={20} /></span>
-            <h3>Fees &amp; finance</h3>
-            <p>Fee structures, invoices, reconciled payments, receipts, expenses, ledgers, and financial reports.</p>
-            <span className="brand-card-link">View finance <ArrowRight size={14} /></span>
-          </Link>
-
-          <Link className="brand-card" to="/app/academic/learning">
-            <span className="brand-card-icon"><BookOpen size={20} /></span>
-            <h3>Teaching &amp; Learning</h3>
-            <p>Modules, timestamped assignment receipts, server-timed quizzes, attendance, and deterministic gradebooks.</p>
-            <span className="brand-card-link">Explore learning <ArrowRight size={14} /></span>
-          </Link>
-
-          <Link className="brand-card" to="/app/research">
-            <span className="brand-card-icon"><FlaskConical size={20} /></span>
-            <h3>Research &amp; Verified Citations</h3>
-            <p>Private project workspaces, supervisor reviews, PDF libraries, and bibliographies generated strictly from stored fields.</p>
-            <span className="brand-card-link">Open research <ArrowRight size={14} /></span>
-          </Link>
-        </div>
-      </section>
-
-      <footer className="brand-footer">
-        <div className="brand-footer-inner">
-          <span>Schaid · School ERP &amp; Academic Management Platform</span>
-        </div>
+      <footer className="public-footer">
+        <Link to="/" className="public-wordmark"><img src={schaidLogo} alt="Schaid" /></Link>
+        <span>Academic work, connected.</span>
+        <Link to="/login">Member sign in <ArrowRight size={14} aria-hidden="true" /></Link>
       </footer>
     </div>
   );
