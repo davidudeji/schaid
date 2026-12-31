@@ -774,6 +774,10 @@ test('API Acceptance: unified geolocation attendance for staff and students', as
     const csv = await api(`/attendance/reports/export.csv?date=${today}&subjectType=all`, { token: adminToken });
     assert.equal(csv.status, 200);
     assert.match(String(csv.data), /^Date,Type,Name,ID\/Course/);
+
+    const filteredCsv = await api(`/attendance/reports/export.csv?date=${today}&subjectType=all&search=DefinitivelyMissingMember`, { token: adminToken });
+    assert.equal(filteredCsv.status, 200);
+    assert.doesNotMatch(String(filteredCsv.data), /,STAFF,|,STUDENT,/);
   } finally {
     await new Promise<void>((resolve) => {
       server.closeAllConnections?.();

@@ -4,7 +4,68 @@
 **Product:** Optimax Suites  
 **Module:** People → HR → Attendance Management  
 **Priority:** High  
-**Status:** Ready for technical discovery and implementation
+**Status:** Audited against the existing implementation; ready for incremental implementation
+
+---
+
+# 0. Repository Audit and Technical Discovery
+
+## 0.1 Current implementation findings
+
+The existing application already contains a unified attendance module. The implementation is in React 19, React Router, Express 5, TypeScript, Zod, TanStack React Query, and Prisma. It is integrated into the authenticated application shell and must be extended in place.
+
+The current implementation includes:
+
+- Unified staff and student attendance UI under `/app/attendance`.
+- Dedicated HR routes under `/app/hr/attendance`, including overview, history, approvals, reports, and settings.
+- Existing sub-routes for check-in, class sessions, approvals, reports, and location settings.
+- Staff clock events, employee attendance profiles, attendance branches, corrections, exceptions, and student attendance sessions in the data model.
+- Deterministic staff day calculation in `server/src/domain/attendanceCalc.ts`.
+- Server-derived employee/day summaries under `/attendance/overview` and `/attendance/daily`.
+- On-demand staff and student event history under `/attendance/events/:membershipId`.
+- Exception detection and resolution under `/attendance/exceptions`.
+- Correction submission and approval/rejection workflows under `/attendance/corrections`.
+- Metadata-rich CSV report export under `/attendance/reports/export.csv`.
+- Existing tenant scoping, RBAC, permissions, and audit infrastructure.
+
+## 0.2 Route compatibility requirements
+
+Preserve all existing routes:
+
+- `/app/attendance`
+- `/app/attendance/check-in`
+- `/app/attendance/sessions`
+- `/app/attendance/approvals`
+- `/app/attendance/reports`
+- `/app/attendance/locations`
+- `/app/hr/attendance`
+- `/app/hr/attendance/history`
+- `/app/hr/attendance/approvals`
+- `/app/hr/attendance/reports`
+- `/app/hr/attendance/settings`
+- `/app/academic/attendance`
+
+Do not move, replace, or namespace these routes without a migration and redirect plan. HR attendance must remain People-oriented while the unified route continues to support staff and academic/student attendance.
+
+## 0.3 Implemented architectural constraints
+
+- A workday summary is currently derived from source events and approved corrections. It is not required to persist a separate summary table unless volume or recalculation performance proves that it is necessary.
+- Staff events are retained in `EmployeeClockEvent` and overlaid with approved corrections at calculation time.
+- Student attendance is modeled per class session with a unique `[sessionId, studentId]` record.
+- The primary status and supplementary flags are separate concepts. Status filters and KPI calculations must respect both fields without double-counting.
+- The current `AttendanceCorrectionStatus` lifecycle includes `PENDING`, `INFO_REQUESTED`, `APPROVED`, and `REJECTED`. The lifecycle in this specification must include `INFO_REQUESTED` where the existing implementation provides it.
+- The existing `/hr/attendance/daily` and `/attendance/daily` endpoints serve different compatibility scopes. `/attendance/daily` is the unified staff/student endpoint; `/hr/attendance/daily` is the legacy HR staff endpoint.
+- The existing API store is the active in-memory application data model. Prisma models document the persistence direction and must not be assumed to be the runtime source of truth unless the implementation is migrated to Prisma-backed repositories.
+
+## 0.4 Reusable components and services
+
+Reuse:
+
+- `UnifiedAttendance`, `OverviewPanel`, `HistoryPanel`, `ExceptionsPanel`, `LocationsSettingsPanel`, `ReportsPanel`, `SessionsPanel`, and `CheckInPanel`.
+- Existing `apiFetch`, authentication context, sidebar, header, layout, toast/error patterns, Lucide icons, and CSS design tokens.
+- Existing attendance calculation, geolocation, holiday, calendar, employee profile, department, branch, and audit services.
+
+Do not introduce a second chart, table, modal, geolocation, export, or notification implementation where an existing pattern is available.
 
 ---
 
@@ -197,6 +258,8 @@ The grouping must account for the organization's timezone and work schedule.
 
 ## 4.2 Daily Attendance Table
 
+The existing unified row contract distinguishes `subjectType: STAFF | STUDENT` and uses membership-level identifiers. Student rows represent one student in one class session, while staff rows represent one employee on one workday.
+
 Recommended columns:
 
 | Column | Description |
@@ -213,7 +276,10 @@ Recommended columns:
 
 ### Table Behaviour
 
-- Display one row per employee per date.
+- Display one row per employee per date for staff scope.
+- Display one row per student per class session for student scope.
+- For combined scope, use `subjectType` and a stable row key such as `staff_{membershipId}_{date}` or `student_{sessionId}_{membershipId}`.
+- Never use the employee or student name as the stable identity key.
 - Support pagination.
 - Support column sorting.
 - Support employee search.
@@ -257,9 +323,15 @@ Status classifications must follow configurable attendance policies.
 
 Do not classify an employee as absent merely because their attendance event has not yet arrived while the workday is still in progress.
 
-An employee may have multiple conditions. For example, an employee can be present and late.
+An employee or student may have multiple conditions. For example, an employee can be present and late.
 
-The implementation should distinguish the primary attendance status from supplementary attendance flags.
+The implementation must distinguish:
+
+- `primaryStatus`: the dominant row status used for the main status label.
+- `status`: the backward-compatible status field retained in existing API rows.
+- `flags`: supplementary conditions such flags as `LATE`, `EARLY_DEPARTURE`, `OUTSIDE_LOCATION`, `CORRECTED`, or `DUPLICATE_EVENT`.
+
+KPI and report counters must use mutually exclusive counting rules. For example, `present` may include an employee that is also late, but late must be reported as a separate metric. The UI must not imply that these categories sum to a row count if a row can belong to more than one category.
 
 ---
 
@@ -403,13 +475,22 @@ An authorized employee should be able to submit a request containing:
 
 Correction request lifecycle:
 
-Submitted → Pending Review → Approved / Rejected
+Submitted → `PENDING` → `APPROVED` / `REJECTED`
+
+A request may transition to `INFO_REQUESTED` while awaiting clarification. It may later return to `PENDING` or conclude with `APPROVED` or `REJECTED` through an auditable administrator action.
 
 Approved corrections must update the effective attendance calculation without destroying the original event.
 
 Rejected requests must preserve the rejection reason.
 
 ## 7.4 Administrative Interface
+
+Correction processing must support the existing statuses:
+
+- `PENDING` — submitted and awaiting review.
+- `INFO_REQUESTED` — reviewer requests clarification or evidence; the request remains unresolved.
+- `APPROVED` — effective calculation must overlay the correction without mutating the source event.
+- `REJECTED` — original record remains unchanged.
 
 Create a correction requests view with:
 
@@ -1126,7 +1207,62 @@ The project is considered complete when:
 
 ---
 
-# 20. Final Engineering Instructions
+# 20. Repository-Specific Implementation Backlog
+
+## 20.1 Incremental implementation order
+
+1. Keep the existing unified UI and HR compatibility routes; do not create duplicate modules.
+2. Add narrow gap fixes first: server-side tests for aggregation and corrections, row expansion accessibility, filter/query stability, and missing loading/error states.
+3. Consolidate duplicated HR and unified daily-summary presentation only when it shares the same data contract.
+4. Add any missing report data as server-side calculations. Do not fetch complete datasets to format exports in the browser.
+5. Introduce a persisted `DailyAttendanceSummary` only if measured scale requires it. Until then, keep summaries derived and preserve source-event immutability.
+6. Migrate or add Prisma-backed repositories incrementally only if the active runtime moves away from the in-memory store.
+
+## 20.2 API compatibility rules
+
+- Add fields without changing existing response property names unless a versioned migration is implemented.
+- Preserve `/hr/attendance/daily`, `/hr/attendance/employees/:membershipId`, and `/hr/attendance/corrections/*`.
+- Treat `/attendance/daily` and `/attendance/overview` as the unified staff/student contracts.
+- Preserve `/attendance/events/:membershipId` as the on-demand detail contract.
+- Return `{ items, pagination }` for paginated lists and preserve total counts independent of the selected page.
+- `INFO_REQUESTED` must remain a valid correction status in all filters and state rendering.
+
+## 20.3 Validation additions
+
+Add tests for:
+
+- Staff one-row-per-membership-per-date aggregation.
+- Student one-row-per-enrollment-per-session aggregation.
+- Staff and student combined scope totals.
+- Department and class scope filters.
+- `primaryStatus` and `flags` counter rules.
+- Duplicate, missing, out-of-order, overnight, and break event handling.
+- Approved correction overlay and rejected correction non-effect.
+- `INFO_REQUESTED` correction transitions.
+- Exception resolution comments and audit events.
+- Tenant isolation for staff profiles, student sessions, corrections, and exports.
+- Department and lecturer scope restrictions.
+- CSV export with active filters and the organization/reporting metadata.
+- Existing HR, academic, employee, leave, payroll, notification, and navigation regression behavior.
+
+## 20.4 Definition of done additions
+
+The project is complete only when:
+
+- [ ] Existing HR and unified attendance routes remain bookmarked and navigable.
+- [ ] Staff and student scope behavior is explicitly tested and separate from academic-only attendance.
+- [ ] The primary row key never uses a name or display label.
+- [ ] Event history loads on demand and is not included in every initial row payload.
+- [ ] Primary status, flags, and KPI counters have documented mutually exclusive rules.
+- [ ] Corrections can be submitted, information-requested, approved, or rejected without mutating source events.
+- [ ] Derived summaries remain deterministic for a selected timezone and schedule.
+- [ ] Existing Prisma models are used consistently or the runtime data-source migration is explicitly documented.
+- [ ] CSV/other exports return only tenant- and permission-authorized data.
+- [ ] The implementation passes repository API tests and a focused responsive browser validation.
+
+---
+
+# 21. Final Engineering Instructions
 
 This specification is an enhancement of the existing Optimax HRMS, not a greenfield application.
 

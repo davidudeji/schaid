@@ -2151,9 +2151,31 @@ export function createAttendanceRouter(store: SchaidStore): Router {
         ['Date', 'Type', 'Name', 'ID/Course', 'Group', 'Status', 'Check-in', 'Check-out', 'Location', 'Verification', 'Distance (m)'].map(neutralizeCsvCell).join(','),
       ];
 
+      const search = typeof request.query.search === 'string' ? request.query.search.trim().toLowerCase() : '';
+      const statusFilter = typeof request.query.status === 'string' ? request.query.status.toUpperCase() : '';
+      const verificationFilter = typeof request.query.verificationStatus === 'string' ? request.query.verificationStatus.toUpperCase() : '';
+      const locationFilter = typeof request.query.locationId === 'string' ? request.query.locationId : '';
+      const departmentFilter = typeof request.query.departmentId === 'string' ? request.query.departmentId : '';
+
       if (subjectType !== 'student' && request.appAuth!.permissions.includes('attendance.view')) {
-        for (const profile of store.employeeAttendanceProfiles.filter((p) => p.institutionId === institutionId && isProfileInScope(request, p))) {
+        for (const profile of store.employeeAttendanceProfiles.filter((p) =>
+          p.institutionId === institutionId
+          && isProfileInScope(request, p)
+          && (!departmentFilter || p.departmentId === departmentFilter)
+          && (!locationFilter || p.branchId === locationFilter),
+        )) {
           const s = getStaffDaySummary(store, institutionId, profile, date);
+          const matchesSearch = !search
+            || s.name.toLowerCase().includes(search)
+            || s.employeeId.toLowerCase().includes(search)
+            || s.department.toLowerCase().includes(search);
+          const matchesStatus = !statusFilter
+            || s.primaryStatus === statusFilter
+            || s.flags.includes(statusFilter);
+          const matchesVerification = !verificationFilter
+            || s.firstLocationVerification === verificationFilter;
+          if (!matchesSearch || !matchesStatus || !matchesVerification) continue;
+
           rows.push(
             [
               date, 'STAFF', s.name, s.employeeId, s.department, s.primaryStatus,
@@ -2166,20 +2188,35 @@ export function createAttendanceRouter(store: SchaidStore): Router {
 
       if (subjectType !== 'staff') {
         const sessions = store.attendanceSessions.filter(
-          (s) => s.institutionId === institutionId && getLocalDateKey(s.sessionDate, timeZone) === date,
+          (s) =>
+            s.institutionId === institutionId
+            && getLocalDateKey(s.sessionDate, timeZone) === date
+            && (!locationFilter || s.locationId === locationFilter),
         );
         for (const session of sessions) {
           const cls = store.classes.find((c) => c.id === session.classId);
           const course = cls ? store.courses.find((c) => c.id === cls.courseId) : undefined;
+          if (departmentFilter && course?.departmentId !== departmentFilter) continue;
           const location = session.locationId ? store.branches.find((b) => b.id === session.locationId) : undefined;
           for (const rec of session.records) {
             const mem = store.memberships.find((m) => m.id === rec.studentId);
             const user = mem ? store.users.find((u) => u.id === mem.userId) : undefined;
+            const name = user?.name ?? rec.studentId;
+            const code = course?.code ?? 'CLASS';
+            const verificationStatus = rec.verificationStatus ?? 'UNAVAILABLE';
+            const matchesSearch = !search
+              || name.toLowerCase().includes(search)
+              || code.toLowerCase().includes(search)
+              || (session.title ?? course?.title ?? '').toLowerCase().includes(search);
+            const matchesStatus = !statusFilter || rec.status === statusFilter;
+            const matchesVerification = !verificationFilter || verificationStatus === verificationFilter;
+            if (!matchesSearch || !matchesStatus || !matchesVerification) continue;
+
             rows.push(
               [
-                date, 'STUDENT', user?.name ?? rec.studentId, course?.code ?? 'CLASS',
+                date, 'STUDENT', name, code,
                 session.title ?? course?.title ?? '', rec.status, getLocalTimeHHMM(rec.checkedInAt, timeZone) ?? '',
-                '', rec.locationName ?? location?.name ?? '', rec.verificationStatus ?? 'UNAVAILABLE',
+                '', rec.locationName ?? location?.name ?? '', verificationStatus,
                 rec.distanceMeters ?? '',
               ].map(neutralizeCsvCell).join(','),
             );

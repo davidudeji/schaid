@@ -133,6 +133,15 @@ export default function UnifiedAttendance({
     setScope(initialScope);
   }, [initialScope]);
 
+  useEffect(() => {
+    if (!selected) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelected(null);
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [selected]);
+
   const loadMeta = useCallback(async () => {
     try {
       const [locRes, setRes, holRes] = await Promise.all([
@@ -331,8 +340,14 @@ export default function UnifiedAttendance({
     setError('');
     try {
       const token = getStoredToken();
+      const params = new URLSearchParams({ date, subjectType: scope });
+      if (search) params.set('search', search);
+      if (statusFilter) params.set('status', statusFilter);
+      if (verificationFilter) params.set('verificationStatus', verificationFilter);
+      if (locationFilter) params.set('locationId', locationFilter);
+      if (departmentFilter) params.set('departmentId', departmentFilter);
       const res = await fetch(
-        `${API_BASE}/attendance/reports/export.csv?date=${encodeURIComponent(date)}&subjectType=${encodeURIComponent(scope)}`,
+        `${API_BASE}/attendance/reports/export.csv?${params}`,
         { headers: token ? { Authorization: `Bearer ${token}` } : {} },
       );
       if (!res.ok) throw new Error('Unable to export CSV report.');
@@ -555,6 +570,7 @@ export default function UnifiedAttendance({
                           type="button"
                           className="attendance-expand-btn"
                           aria-expanded={isExpanded}
+                          aria-controls={`attendance-events-${row.id}`}
                           aria-label={`${isExpanded ? 'Collapse' : 'Expand'} attendance events for ${row.name}`}
                           onClick={() => void toggleExpand(row)}
                         >
@@ -608,7 +624,7 @@ export default function UnifiedAttendance({
 
                     {/* Lazy-loaded expandable transaction history */}
                     {isExpanded && (
-                      <div className="attendance-expanded-panel">
+                      <div id={`attendance-events-${row.id}`} className="attendance-expanded-panel">
                         {loadingEventsId === row.id && !rowData ? (
                           <div className="attendance-muted">Loading attendance events…</div>
                         ) : rowData && rowData.events.length > 0 ? (
@@ -811,7 +827,7 @@ export default function UnifiedAttendance({
       {/* Detail Drawer */}
       {selected && (
         <div className="hr-detail-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setSelected(null); }}>
-          <aside className="hr-detail-drawer" aria-label={`${selected.name} attendance details`}>
+          <aside className="hr-detail-drawer" role="dialog" aria-modal="true" aria-label={`${selected.name} attendance details`}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
               <div>
                 <p>{selected.subjectType} · {selected.identifier} · {selected.group}</p>
