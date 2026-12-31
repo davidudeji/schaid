@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ClipboardList, CheckCircle2, XCircle, Eye, FileText, Clock, Search } from 'lucide-react';
-import { admissions } from '../../types/mockData';
 import type { AdmissionApplication } from '../../types';
+
+const applications: AdmissionApplication[] = [];
 
 const statusConfig = {
   pending:      { badge: 'badge-amber',   label: 'Pending',     icon: <Clock size={10} /> },
@@ -14,7 +15,7 @@ export default function Admissions() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
 
-  const filtered = admissions.filter(a => {
+  const filtered = applications.filter(a => {
     const matchSearch = a.applicantName.toLowerCase().includes(search.toLowerCase()) ||
       a.courseApplied.toLowerCase().includes(search.toLowerCase());
     const matchStatus = statusFilter === 'all' || a.status === statusFilter;
@@ -22,10 +23,10 @@ export default function Admissions() {
   });
 
   const counts = {
-    pending: admissions.filter(a => a.status === 'pending').length,
-    under_review: admissions.filter(a => a.status === 'under_review').length,
-    approved: admissions.filter(a => a.status === 'approved').length,
-    rejected: admissions.filter(a => a.status === 'rejected').length,
+    pending: applications.filter(a => a.status === 'pending').length,
+    under_review: applications.filter(a => a.status === 'under_review').length,
+    approved: applications.filter(a => a.status === 'approved').length,
+    rejected: applications.filter(a => a.status === 'rejected').length,
   };
 
   return (
@@ -35,7 +36,7 @@ export default function Admissions() {
           <h1 className="page-title">Admissions Portal</h1>
           <p className="page-subtitle">Review applications, verify documents, and issue matriculation numbers.</p>
         </div>
-        <button className="btn btn-primary" id="btn-export-admissions">
+        <button className="btn btn-primary" id="btn-export-admissions" disabled>
           <FileText size={15} />
           Export Report
         </button>
@@ -90,7 +91,9 @@ export default function Admissions() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((app: AdmissionApplication) => {
+              {filtered.length === 0 ? (
+                <tr><td colSpan={7} className="text-muted" style={{ textAlign: 'center', padding: 24 }}>No admission applications available yet.</td></tr>
+              ) : filtered.map((app: AdmissionApplication) => {
                 const sc = statusConfig[app.status];
                 return (
                   <tr key={app.id}>
@@ -130,7 +133,7 @@ export default function Admissions() {
           </table>
         </div>
         <div className="card-footer">
-          <span className="text-muted">Showing {filtered.length} of {admissions.length} applications</span>
+          <span className="text-muted">Showing {filtered.length} of {applications.length} applications</span>
         </div>
       </div>
     </main>

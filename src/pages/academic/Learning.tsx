@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   BookOpen,
@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import ReadAloudReader, { type ReaderMaterial } from '../../components/ReadAloudReader';
 import { apiFetch, ApiClientError, getStoredToken } from '../../lib/api';
-import { courses as seedCourses } from '../../types/mockData';
 
 interface SyllabusModule {
   id: string;
@@ -94,132 +93,19 @@ interface AnnouncementItem {
   createdAt: string;
 }
 
-const initialModules: SyllabusModule[] = [
-  {
-    id: 'mod_1',
-    title: 'Introduction to Data Structures & Tenancy',
-    weekNumber: 1,
-    topics: ['Arrays & Linked Lists', 'Composite Keys', 'Row-Level Isolation'],
-    status: 'PUBLISHED',
-  },
-  {
-    id: 'mod_2',
-    title: 'Trees, Heaps & Priority Queues',
-    weekNumber: 2,
-    topics: ['Binary Search Trees', 'AVL Balancing', 'Binary Heaps'],
-    status: 'PUBLISHED',
-  },
-  {
-    id: 'mod_3',
-    title: 'Graph Algorithms & Traversal',
-    weekNumber: 3,
-    topics: ['BFS & DFS', 'Shortest Paths', 'Topological Sort'],
-    status: 'DRAFT',
-  },
-];
-
-const initialMaterials: CourseMaterialItem[] = [
-  {
-    id: 'mat_1',
-    moduleId: 'mod_1',
-    title: 'Tenancy & Data Isolation Lecture Notes',
-    fileName: 'tenancy-isolation-notes.txt',
-    mimeType: 'text/plain',
-    wordCount: 58,
-    completed: false,
-    createdAt: '2026-09-06T09:00:00.000Z',
-    extractedText:
-      'Multi-tenant school ERP systems isolate institutional records at every layer of the stack.\n\nFirst, every domain entity carries an institution identifier that is verified on the server from the active session rather than trusted from client input.\n\nSecond, cross-tenant resource lookups return a 404 Not Found response so unauthorized users cannot infer whether an identifier exists in another school.',
-  },
-  {
-    id: 'mat_2',
-    moduleId: 'mod_2',
-    title: 'Binary Heaps & Priority Queues Guide',
-    fileName: 'binary-heaps-guide.pdf',
-    mimeType: 'application/pdf',
-    wordCount: 54,
-    completed: true,
-    createdAt: '2026-09-10T11:30:00.000Z',
-    extractedText:
-      'A binary heap is a complete binary tree that satisfies the heap property.\n\nIn a max-heap, every parent node is greater than or equal to its children, allowing constant-time access to the maximum element.\n\nInsertion and extraction both run in logarithmic time, making heaps ideal for priority queues and scheduling engines.',
-  },
-];
-
-const initialAssignments: AssignmentItem[] = [
-  {
-    id: 'asg_1',
-    title: 'Binary Search Tree Implementation',
-    instructions: 'Implement insertion, deletion, and in-order traversal with unit tests.',
-    maxScore: 20,
-    deadlineAt: '2026-12-20T23:59:00.000Z',
-    allowLateWork: false,
-    status: 'PUBLISHED',
-    submissionCount: 6,
-  },
-  {
-    id: 'asg_2',
-    title: 'Heap Sort Complexity Analysis',
-    instructions: 'Analyze best, average, and worst-case time and space complexity in 800 words.',
-    maxScore: 30,
-    deadlineAt: '2026-12-28T23:59:00.000Z',
-    allowLateWork: true,
-    status: 'PUBLISHED',
-    submissionCount: 2,
-  },
-];
-
-const initialDiscussions: DiscussionItem[] = [
-  {
-    id: 'disc_1',
-    authorName: 'Zara Ibrahim',
-    authorRole: 'student',
-    title: 'Why return 404 instead of 403 for cross-tenant lookups?',
-    body: 'In the Module 1 lecture notes, it mentions returning 404 Not Found. Is that to prevent ID enumeration across institutions?',
-    moduleId: 'mod_1',
-    createdAt: '2026-09-07T14:20:00.000Z',
-  },
-];
-
-const initialNotes: NoteItem[] = [
-  {
-    id: 'note_1',
-    title: 'Tenant isolation reminder',
-    content: 'Verify tenant ownership on the server and use 404 for cross-tenant lookups.',
-    lessonId: 'mod_1',
-    updatedAt: '2026-12-10T10:30:00.000Z',
-  },
-];
-
-const initialQuizzes: QuizItem[] = [
-  {
-    id: 'qz_1',
-    title: 'Week 1 Tenancy Check',
-    timeLimitMin: 15,
-    maxAttempts: 2,
-    opensAt: '2026-12-01T00:00:00.000Z',
-    closesAt: '2027-01-30T23:59:00.000Z',
-    status: 'PUBLISHED',
-    questions: [
-      {
-        id: 'q1',
-        questionType: 'single_choice',
-        prompt: 'Which HTTP status should a cross-tenant resource lookup return?',
-        options: ['200', '404', '500'],
-        points: 10,
-      },
-    ],
-  },
-];
-
-const initialAnnouncements: AnnouncementItem[] = [
-  {
-    id: 'ann_1',
-    title: 'Welcome to CS-301',
-    body: 'Please review Module 1 before Friday.',
-    pinned: true,
-    createdAt: '2026-12-10T08:00:00.000Z',
-  },
-];
+interface LearningClass {
+  id: string;
+  section: string;
+  course?: {
+    id: string;
+    code: string;
+    title: string;
+    credits: number;
+    gradeLevel?: string;
+    departmentId?: string;
+  };
+  semester?: { name: string };
+}
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -232,17 +118,18 @@ function fileToBase64(file: File): Promise<string> {
 
 export default function Learning() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialCode = searchParams.get('course') ?? seedCourses[0].code;
-  const [selectedCourseCode, setSelectedCourseCode] = useState(initialCode);
+  const requestedCourseCode = searchParams.get('course') ?? '';
+  const [classes, setClasses] = useState<LearningClass[]>([]);
+  const [selectedClassId, setSelectedClassId] = useState('');
   const [tab, setTab] = useState<'info' | 'syllabus' | 'assessments' | 'quizzes' | 'notes' | 'announcements' | 'discussions'>('syllabus');
 
-  const [modules, setModules] = useState<SyllabusModule[]>(initialModules);
-  const [materials, setMaterials] = useState<CourseMaterialItem[]>(initialMaterials);
-  const [assignments, setAssignments] = useState<AssignmentItem[]>(initialAssignments);
-  const [discussions, setDiscussions] = useState<DiscussionItem[]>(initialDiscussions);
-  const [notes, setNotes] = useState<NoteItem[]>(initialNotes);
-  const [quizzes, setQuizzes] = useState<QuizItem[]>(initialQuizzes);
-  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>(initialAnnouncements);
+  const [modules, setModules] = useState<SyllabusModule[]>([]);
+  const [materials, setMaterials] = useState<CourseMaterialItem[]>([]);
+  const [assignments, setAssignments] = useState<AssignmentItem[]>([]);
+  const [discussions, setDiscussions] = useState<DiscussionItem[]>([]);
+  const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [quizzes, setQuizzes] = useState<QuizItem[]>([]);
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [activeQuiz, setActiveQuiz] = useState<QuizItem | null>(null);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, string[]>>({});
   const [quizScore, setQuizScore] = useState<number | null>(null);
@@ -250,88 +137,110 @@ export default function Learning() {
   const [readerMaterial, setReaderMaterial] = useState<ReaderMaterial | null>(null);
   const [moduleModalOpen, setModuleModalOpen] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [uploadModuleId, setUploadModuleId] = useState<string>('mod_1');
+  const [uploadModuleId, setUploadModuleId] = useState('');
   const [assignmentModalOpen, setAssignmentModalOpen] = useState(false);
   const [submitTarget, setSubmitTarget] = useState<AssignmentItem | null>(null);
   const [notice, setNotice] = useState('');
   const [uploading, setUploading] = useState(false);
 
-  // Sync with backend when authenticated on default class cls_cs301_a
   useEffect(() => {
-    if (!getStoredToken()) return;
+    if (!getStoredToken()) {
+      setNotice('Sign in to load course content.');
+      return;
+    }
+    let cancelled = false;
+    setClasses([]);
+    setSelectedClassId('');
+    apiFetch<{ items: LearningClass[] }>('/admin/classes')
+      .then(({ items }) => {
+        if (cancelled) return;
+        const availableClasses = items.filter((item) => item.course);
+        setClasses(availableClasses);
+        const selectedClass = availableClasses.find((item) => item.course?.code === requestedCourseCode)
+          ?? availableClasses[0];
+        setSelectedClassId(selectedClass?.id ?? '');
+        setNotice(selectedClass ? '' : 'No classes are available yet.');
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setNotice(error instanceof ApiClientError ? error.message : 'Unable to load classes.');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [requestedCourseCode]);
+
+  const selectedClass = classes.find((item) => item.id === selectedClassId);
+  const currentCourse = selectedClass?.course;
+
+  useEffect(() => {
+    setModules([]);
+    setMaterials([]);
+    setAssignments([]);
+    setDiscussions([]);
+    setNotes([]);
+    setQuizzes([]);
+    setAnnouncements([]);
+    if (!selectedClassId || !getStoredToken()) return;
+
     let cancelled = false;
     Promise.allSettled([
-      apiFetch<{ items: Array<{ id: string; title: string; weekNumber?: number; topics?: string[]; status: 'PUBLISHED' | 'DRAFT' }> }>('/lms/classes/cls_cs301_a/modules'),
-      apiFetch<{ items: CourseMaterialItem[] }>('/lms/classes/cls_cs301_a/materials'),
-      apiFetch<{ items: AssignmentItem[] }>('/lms/classes/cls_cs301_a/assignments'),
-      apiFetch<{ items: DiscussionItem[] }>('/lms/classes/cls_cs301_a/discussions'),
-      apiFetch<{ items: NoteItem[] }>('/lms/classes/cls_cs301_a/notes'),
-      apiFetch<{ items: QuizItem[] }>('/lms/classes/cls_cs301_a/quizzes'),
-      apiFetch<{ items: AnnouncementItem[] }>('/lms/classes/cls_cs301_a/announcements'),
+      apiFetch<{ items: Array<{ id: string; title: string; weekNumber?: number; topics?: string[]; status: 'PUBLISHED' | 'DRAFT' }> }>(`/lms/classes/${selectedClassId}/modules`),
+      apiFetch<{ items: CourseMaterialItem[] }>(`/lms/classes/${selectedClassId}/materials`),
+      apiFetch<{ items: AssignmentItem[] }>(`/lms/classes/${selectedClassId}/assignments`),
+      apiFetch<{ items: DiscussionItem[] }>(`/lms/classes/${selectedClassId}/discussions`),
+      apiFetch<{ items: NoteItem[] }>(`/lms/classes/${selectedClassId}/notes`),
+      apiFetch<{ items: QuizItem[] }>(`/lms/classes/${selectedClassId}/quizzes`),
+      apiFetch<{ items: AnnouncementItem[] }>(`/lms/classes/${selectedClassId}/announcements`),
     ]).then(([modsRes, matsRes, asgRes, discRes, notesRes, quizzesRes, announcementsRes]) => {
       if (cancelled) return;
-      if (modsRes.status === 'fulfilled' && modsRes.value.items.length > 0) {
-        setModules(
-          modsRes.value.items.map((m, i) => ({
-            id: m.id,
-            title: m.title,
-            weekNumber: m.weekNumber ?? i + 1,
-            topics: m.topics ?? [],
-            status: m.status,
-          })),
-        );
-      }
-      if (matsRes.status === 'fulfilled' && matsRes.value.items.length > 0) {
-        setMaterials(matsRes.value.items);
-      }
-      if (asgRes.status === 'fulfilled' && asgRes.value.items.length > 0) {
-        setAssignments(
-          asgRes.value.items.map((a) => ({
-            ...a,
-            submissionCount: a.submissionCount ?? 0,
-          })),
-        );
-      }
-      if (discRes.status === 'fulfilled' && discRes.value.items.length > 0) {
-        setDiscussions(discRes.value.items);
-      }
-      if (notesRes.status === 'fulfilled' && notesRes.value.items.length > 0) {
-        setNotes(notesRes.value.items);
-      }
-      if (quizzesRes.status === 'fulfilled' && quizzesRes.value.items.length > 0) {
-        setQuizzes(quizzesRes.value.items);
-      }
-      if (announcementsRes.status === 'fulfilled' && announcementsRes.value.items.length > 0) {
-        setAnnouncements(announcementsRes.value.items);
+      setModules(modsRes.status === 'fulfilled'
+        ? modsRes.value.items.map((module, index) => ({
+            id: module.id,
+            title: module.title,
+            weekNumber: module.weekNumber ?? index + 1,
+            topics: module.topics ?? [],
+            status: module.status,
+          }))
+        : []);
+      setMaterials(matsRes.status === 'fulfilled' ? matsRes.value.items : []);
+      setAssignments(asgRes.status === 'fulfilled'
+        ? asgRes.value.items.map((assignment) => ({ ...assignment, submissionCount: assignment.submissionCount ?? 0 }))
+        : []);
+      setDiscussions(discRes.status === 'fulfilled' ? discRes.value.items : []);
+      setNotes(notesRes.status === 'fulfilled' ? notesRes.value.items : []);
+      setQuizzes(quizzesRes.status === 'fulfilled' ? quizzesRes.value.items : []);
+      setAnnouncements(announcementsRes.status === 'fulfilled' ? announcementsRes.value.items : []);
+
+      const failedRequest = [modsRes, matsRes, asgRes, discRes, notesRes, quizzesRes, announcementsRes]
+        .find((result) => result.status === 'rejected');
+      if (failedRequest?.status === 'rejected') {
+        setNotice(failedRequest.reason instanceof ApiClientError
+          ? failedRequest.reason.message
+          : 'Unable to load course content.');
       }
     });
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  const currentCourse = useMemo(
-    () => seedCourses.find((c) => c.code.toUpperCase() === selectedCourseCode.toUpperCase()) ?? seedCourses[0],
-    [selectedCourseCode],
-  );
+  }, [selectedClassId]);
 
   const studiedCount = materials.filter((m) => m.completed).length;
   const progressPercent = materials.length > 0 ? Math.round((studiedCount / materials.length) * 100) : 0;
 
   async function toggleMaterialProgress(materialId: string, completed: boolean) {
-    setMaterials((list) => list.map((m) => (m.id === materialId ? { ...m, completed } : m)));
-    if (readerMaterial?.id === materialId) {
-      setReaderMaterial((prev) => (prev ? { ...prev, completed } : null));
-    }
-    if (getStoredToken()) {
-      try {
-        await apiFetch(`/lms/materials/${materialId}/progress`, {
-          method: 'POST',
-          body: JSON.stringify({ completed }),
-        });
-      } catch {
-        // local state already updated
+    try {
+      await apiFetch(`/lms/materials/${materialId}/progress`, {
+        method: 'POST',
+        body: JSON.stringify({ completed }),
+      });
+      setMaterials((list) => list.map((material) => (material.id === materialId ? { ...material, completed } : material)));
+      if (readerMaterial?.id === materialId) {
+        setReaderMaterial((previous) => (previous ? { ...previous, completed } : null));
       }
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to update material progress.');
     }
   }
 
@@ -346,41 +255,30 @@ export default function Learning() {
       .filter(Boolean);
     const status = (String(form.get('status') ?? 'PUBLISHED') === 'DRAFT' ? 'DRAFT' : 'PUBLISHED') as 'DRAFT' | 'PUBLISHED';
 
-    if (getStoredToken()) {
-      try {
-        const res = await apiFetch<{ module: { id: string; title: string; weekNumber?: number; topics?: string[]; status: 'PUBLISHED' | 'DRAFT' } }>(
-          '/lms/classes/cls_cs301_a/modules',
-          {
-            method: 'POST',
-            body: JSON.stringify({ title, weekNumber, topics, status }),
-          },
-        );
-        setModules((list) => [
-          ...list,
-          {
-            id: res.module.id,
-            title: res.module.title,
-            weekNumber: res.module.weekNumber ?? weekNumber,
-            topics: res.module.topics ?? topics,
-            status: res.module.status,
-          },
-        ]);
-        setNotice(`Module "${title}" added to syllabus.`);
-        setModuleModalOpen(false);
-        return;
-      } catch (err) {
-        if (err instanceof ApiClientError) {
-          setNotice(err.message);
-        }
-      }
+    if (!selectedClassId) return;
+    try {
+      const res = await apiFetch<{ module: { id: string; title: string; weekNumber?: number; topics?: string[]; status: 'PUBLISHED' | 'DRAFT' } }>(
+        `/lms/classes/${selectedClassId}/modules`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ title, weekNumber, topics, status }),
+        },
+      );
+      setModules((list) => [
+        ...list,
+        {
+          id: res.module.id,
+          title: res.module.title,
+          weekNumber: res.module.weekNumber ?? weekNumber,
+          topics: res.module.topics ?? topics,
+          status: res.module.status,
+        },
+      ]);
+      setNotice(`Module "${title}" added to syllabus.`);
+      setModuleModalOpen(false);
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to add module.');
     }
-
-    setModules((list) => [
-      ...list,
-      { id: `mod_${Date.now()}`, title, weekNumber, topics, status },
-    ]);
-    setNotice(`Module "${title}" added to syllabus.`);
-    setModuleModalOpen(false);
   }
 
   async function handleUploadMaterial(event: React.FormEvent<HTMLFormElement>) {
@@ -395,53 +293,28 @@ export default function Learning() {
       setNotice('Please select a PDF, DOCX, or TXT file, or enter text content.');
       return;
     }
+    if (!selectedClassId || !getStoredToken()) {
+      setNotice('Select an available class and sign in before uploading materials.');
+      return;
+    }
 
     setUploading(true);
     try {
       const fileName = fileInput && fileInput.size > 0 ? fileInput.name : `${title.toLowerCase().replace(/\s+/g, '-')}.txt`;
       const mimeType = fileInput && fileInput.size > 0 ? (fileInput.type || 'application/octet-stream') : 'text/plain';
 
-      if (getStoredToken()) {
-        const payload = fileInput && fileInput.size > 0
-          ? { title, fileName, mimeType, contentBase64: await fileToBase64(fileInput) }
-          : { title, fileName, mimeType, plainText: pastedText };
-        const res = await apiFetch<{ material: CourseMaterialItem }>(`/lms/modules/${moduleId}/materials`, {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-        setMaterials((list) => [...list, { ...res.material, completed: false }]);
-        setNotice(`Uploaded "${res.material.title}" and extracted ${res.material.wordCount ?? 0} words for Read Aloud.`);
-        setUploadModalOpen(false);
-        return;
-      }
-
-      // Offline/demo extraction for TXT or fallback preview
-      let extractedText = pastedText;
-      if (fileInput && fileInput.size > 0) {
-        if (fileInput.name.toLowerCase().endsWith('.txt') || fileInput.type.startsWith('text/')) {
-          extractedText = await fileInput.text();
-        } else {
-          extractedText =
-            pastedText ||
-            `${title} (${fileInput.name})\n\nDocument uploaded in offline demo mode. Sign in to run server-side PDF/DOCX text extraction with pdf-parse and mammoth.`;
-        }
-      }
-      const wordCount = extractedText.trim() ? extractedText.trim().split(/\s+/).length : 0;
-      const newMat: CourseMaterialItem = {
-        id: `mat_${Date.now()}`,
-        moduleId,
-        title,
-        fileName,
-        mimeType,
-        sizeBytes: fileInput?.size ?? extractedText.length,
-        extractedText,
-        wordCount,
-        completed: false,
-        createdAt: new Date().toISOString(),
-      };
-      setMaterials((list) => [...list, newMat]);
-      setNotice(`Uploaded "${title}" (${wordCount} words ready for Read Aloud).`);
+      const payload = fileInput && fileInput.size > 0
+        ? { title, fileName, mimeType, contentBase64: await fileToBase64(fileInput) }
+        : { title, fileName, mimeType, plainText: pastedText };
+      const res = await apiFetch<{ material: CourseMaterialItem }>(`/lms/modules/${moduleId}/materials`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setMaterials((list) => [...list, { ...res.material, completed: false }]);
+      setNotice(`Uploaded "${res.material.title}" and extracted ${res.material.wordCount ?? 0} words for Read Aloud.`);
       setUploadModalOpen(false);
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to upload material.');
     } finally {
       setUploading(false);
     }
@@ -457,36 +330,18 @@ export default function Learning() {
     const deadlineAt = new Date(deadlineLocal).toISOString();
     const allowLateWork = form.get('allowLateWork') === 'on';
 
-    if (getStoredToken()) {
-      try {
-        const res = await apiFetch<{ assignment: AssignmentItem }>('/lms/classes/cls_cs301_a/assignments', {
-          method: 'POST',
-          body: JSON.stringify({ title, instructions, maxScore, deadlineAt, allowLateWork, status: 'PUBLISHED' }),
-        });
-        setAssignments((list) => [...list, { ...res.assignment, submissionCount: 0 }]);
-        setNotice(`Assignment "${title}" published.`);
-        setAssignmentModalOpen(false);
-        return;
-      } catch (err) {
-        if (err instanceof ApiClientError) setNotice(err.message);
-      }
+    if (!selectedClassId) return;
+    try {
+      const res = await apiFetch<{ assignment: AssignmentItem }>(`/lms/classes/${selectedClassId}/assignments`, {
+        method: 'POST',
+        body: JSON.stringify({ title, instructions, maxScore, deadlineAt, allowLateWork, status: 'PUBLISHED' }),
+      });
+      setAssignments((list) => [...list, { ...res.assignment, submissionCount: 0 }]);
+      setNotice(`Assignment "${title}" published.`);
+      setAssignmentModalOpen(false);
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to create assignment.');
     }
-
-    setAssignments((list) => [
-      ...list,
-      {
-        id: `asg_${Date.now()}`,
-        title,
-        instructions,
-        maxScore,
-        deadlineAt,
-        allowLateWork,
-        status: 'PUBLISHED',
-        submissionCount: 0,
-      },
-    ]);
-    setNotice(`Assignment "${title}" published.`);
-    setAssignmentModalOpen(false);
   }
 
   async function handleSubmitAssignment(event: React.FormEvent<HTMLFormElement>) {
@@ -499,18 +354,14 @@ export default function Learning() {
     const mimeType = fileInput && fileInput.size > 0 ? fileInput.type : undefined;
     const sizeBytes = fileInput && fileInput.size > 0 ? fileInput.size : undefined;
 
-    if (getStoredToken()) {
-      try {
-        await apiFetch(`/lms/assignments/${submitTarget.id}/submissions`, {
-          method: 'POST',
-          body: JSON.stringify({ textContent, fileName, mimeType, sizeBytes }),
-        });
-      } catch (err) {
-        if (err instanceof ApiClientError) {
-          setNotice(err.message);
-          return;
-        }
-      }
+    try {
+      await apiFetch(`/lms/assignments/${submitTarget.id}/submissions`, {
+        method: 'POST',
+        body: JSON.stringify({ textContent, fileName, mimeType, sizeBytes }),
+      });
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to submit assignment.');
+      return;
     }
 
     setAssignments((list) =>
@@ -541,33 +392,17 @@ export default function Learning() {
     const body = String(form.get('body') ?? '').trim();
     const moduleId = String(form.get('moduleId') ?? '') || undefined;
 
-    if (getStoredToken()) {
-      try {
-        const res = await apiFetch<{ discussion: DiscussionItem }>('/lms/classes/cls_cs301_a/discussions', {
-          method: 'POST',
-          body: JSON.stringify({ title, body, moduleId }),
-        });
-        setDiscussions((list) => [res.discussion, ...list]);
-        formEl.reset();
-        return;
-      } catch {
-        // fall through to local append
-      }
+    if (!selectedClassId) return;
+    try {
+      const res = await apiFetch<{ discussion: DiscussionItem }>(`/lms/classes/${selectedClassId}/discussions`, {
+        method: 'POST',
+        body: JSON.stringify({ title, body, moduleId }),
+      });
+      setDiscussions((list) => [res.discussion, ...list]);
+      formEl.reset();
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to post discussion.');
     }
-
-    setDiscussions((list) => [
-      {
-        id: `disc_${Date.now()}`,
-        authorName: 'Current User',
-        authorRole: 'student',
-        title,
-        body,
-        moduleId,
-        createdAt: new Date().toISOString(),
-      },
-      ...list,
-    ]);
-    formEl.reset();
   }
 
   async function handleSaveNote(event: React.FormEvent<HTMLFormElement>) {
@@ -577,28 +412,18 @@ export default function Learning() {
     const content = String(form.get('content') ?? '').trim();
     if (!title || !content) return;
 
-    if (getStoredToken()) {
-      try {
-        const res = await apiFetch<{ note: NoteItem }>('/lms/classes/cls_cs301_a/notes', {
-          method: 'POST',
-          body: JSON.stringify({ title, content }),
-        });
-        setNotes((list) => [res.note, ...list]);
-        setNotice('Private note saved.');
-        event.currentTarget.reset();
-        return;
-      } catch (err) {
-        if (err instanceof ApiClientError) setNotice(err.message);
-        return;
-      }
+    if (!selectedClassId) return;
+    try {
+      const res = await apiFetch<{ note: NoteItem }>(`/lms/classes/${selectedClassId}/notes`, {
+        method: 'POST',
+        body: JSON.stringify({ title, content }),
+      });
+      setNotes((list) => [res.note, ...list]);
+      setNotice('Private note saved.');
+      event.currentTarget.reset();
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to save note.');
     }
-
-    setNotes((list) => [
-      { id: `note_${Date.now()}`, title, content, updatedAt: new Date().toISOString() },
-      ...list,
-    ]);
-    setNotice('Private note saved.');
-    event.currentTarget.reset();
   }
 
   async function startQuiz(quiz: QuizItem) {
@@ -609,36 +434,22 @@ export default function Learning() {
 
   async function submitQuiz() {
     if (!activeQuiz) return;
-    if (getStoredToken()) {
-      try {
-        const started = await apiFetch<{ attempt: { id: string } }>(`/lms/quizzes/${activeQuiz.id}/attempts`, {
-          method: 'POST',
-        });
-        await apiFetch(`/lms/attempts/${started.attempt.id}/answers`, {
-          method: 'PUT',
-          body: JSON.stringify({ answers: quizAnswers }),
-        });
-        const submitted = await apiFetch<{ attempt: { score: number } }>(`/lms/attempts/${started.attempt.id}/submit`, {
-          method: 'POST',
-        });
-        setQuizScore(submitted.attempt.score);
-        setNotice(`Quiz submitted. Score: ${submitted.attempt.score}`);
-        return;
-      } catch (err) {
-        if (err instanceof ApiClientError) setNotice(err.message);
-        return;
-      }
+    try {
+      const started = await apiFetch<{ attempt: { id: string } }>(`/lms/quizzes/${activeQuiz.id}/attempts`, {
+        method: 'POST',
+      });
+      await apiFetch(`/lms/attempts/${started.attempt.id}/answers`, {
+        method: 'PUT',
+        body: JSON.stringify({ answers: quizAnswers }),
+      });
+      const submitted = await apiFetch<{ attempt: { score: number } }>(`/lms/attempts/${started.attempt.id}/submit`, {
+        method: 'POST',
+      });
+      setQuizScore(submitted.attempt.score);
+      setNotice(`Quiz submitted. Score: ${submitted.attempt.score}`);
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to submit quiz.');
     }
-
-    let score = 0;
-    for (const question of activeQuiz.questions) {
-      const given = [...(quizAnswers[question.id] ?? [])].sort();
-      const correct = question.options.filter((option) => option === '404');
-      if (given.length === correct.length && given.every((value, index) => value === correct[index])) {
-        score += question.points;
-      }
-    }
-    setQuizScore(score);
   }
 
   async function handlePostAnnouncement(event: React.FormEvent<HTMLFormElement>) {
@@ -648,28 +459,18 @@ export default function Learning() {
     const body = String(form.get('body') ?? '').trim();
     if (!title || !body) return;
 
-    if (getStoredToken()) {
-      try {
-        const res = await apiFetch<{ announcement: AnnouncementItem }>('/lms/classes/cls_cs301_a/announcements', {
-          method: 'POST',
-          body: JSON.stringify({ title, body, pinned: form.get('pinned') === 'on' }),
-        });
-        setAnnouncements((list) => [res.announcement, ...list]);
-        setNotice('Course announcement published.');
-        event.currentTarget.reset();
-        return;
-      } catch (err) {
-        if (err instanceof ApiClientError) setNotice(err.message);
-        return;
-      }
+    if (!selectedClassId) return;
+    try {
+      const res = await apiFetch<{ announcement: AnnouncementItem }>(`/lms/classes/${selectedClassId}/announcements`, {
+        method: 'POST',
+        body: JSON.stringify({ title, body, pinned: form.get('pinned') === 'on' }),
+      });
+      setAnnouncements((list) => [res.announcement, ...list]);
+      setNotice('Course announcement published.');
+      event.currentTarget.reset();
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to publish announcement.');
     }
-
-    setAnnouncements((list) => [
-      { id: `ann_${Date.now()}`, title, body, pinned: form.get('pinned') === 'on', createdAt: new Date().toISOString() },
-      ...list,
-    ]);
-    setNotice('Course announcement published.');
-    event.currentTarget.reset();
   }
 
   return (
@@ -677,12 +478,16 @@ export default function Learning() {
       <header className="course-hero">
         <div className="course-hero-copy">
           <div className="course-hero-kicker">
-            <span>{currentCourse.code}</span>
-            <span>{currentCourse.department}</span>
-            <span>{currentCourse.semester}</span>
+            <span>{currentCourse?.code ?? 'Course workspace'}</span>
+            <span>{selectedClass?.section ?? 'No class selected'}</span>
+            <span>{selectedClass?.semester?.name ?? ''}</span>
           </div>
-          <h1>{currentCourse.title}</h1>
-          <p>Structured modules, course materials, assessments, and progress for {currentCourse.code}.</p>
+          <h1>{currentCourse?.title ?? 'Learning'}</h1>
+          <p>
+            {currentCourse
+              ? `Structured modules, course materials, assessments, and progress for ${currentCourse.code}.`
+              : 'Course materials and learning activities will appear here when classes are available.'}
+          </p>
         </div>
 
         <div className="course-hero-side">
@@ -695,29 +500,33 @@ export default function Learning() {
           <div className="course-hero-actions">
             <select
               aria-label="Select course"
-              value={currentCourse.code}
+              value={selectedClassId}
+              disabled={classes.length === 0}
               onChange={(e) => {
-                setSelectedCourseCode(e.target.value);
-                setSearchParams({ course: e.target.value });
+                const nextClass = classes.find((item) => item.id === e.target.value);
+                setSelectedClassId(nextClass?.id ?? '');
+                if (nextClass?.course) setSearchParams({ course: nextClass.course.code });
               }}
             >
-              {seedCourses.map((c) => (
-                <option key={c.id} value={c.code}>
-                  {c.code} · {c.title}
+              {classes.length === 0 && <option value="">No classes available</option>}
+              {classes.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.course?.code} · {item.course?.title} — {item.section}
                 </option>
               ))}
             </select>
             <button
               className="foundation-secondary"
               type="button"
+              disabled={!selectedClass || modules.length === 0}
               onClick={() => {
-                setUploadModuleId(modules[0]?.id ?? 'mod_1');
+                setUploadModuleId(modules[0]?.id ?? '');
                 setUploadModalOpen(true);
               }}
             >
               <Upload size={15} /> Upload material
             </button>
-            <button className="foundation-primary" type="button" onClick={() => setModuleModalOpen(true)}>
+            <button className="foundation-primary" type="button" disabled={!selectedClass} onClick={() => setModuleModalOpen(true)}>
               <Plus size={15} /> Add module
             </button>
           </div>
@@ -754,25 +563,36 @@ export default function Learning() {
         </div>
       )}
 
+      {!selectedClass && (
+        <section className="foundation-panel" style={{ padding: 24, textAlign: 'center' }}>
+          <h2 style={{ margin: '0 0 8px' }}>No classes available</h2>
+          <p style={{ margin: 0, color: 'var(--text-muted)' }}>
+            Course materials, assignments, and discussions will appear here after a class is created and connected to this account.
+          </p>
+        </section>
+      )}
+
       {/* Tab 1: Course Info */}
       {tab === 'info' && (
         <section className="foundation-panel" style={{ padding: 20, display: 'grid', gap: 16 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
             <div style={{ padding: 14, borderRadius: 12, border: '1px solid var(--border)' }}>
               <small style={{ color: 'var(--text-muted)' }}>Course Code</small>
-              <strong style={{ display: 'block', fontSize: 18, marginTop: 4 }}>{currentCourse.code}</strong>
+              <strong style={{ display: 'block', fontSize: 18, marginTop: 4 }}>{currentCourse?.code ?? '—'}</strong>
             </div>
             <div style={{ padding: 14, borderRadius: 12, border: '1px solid var(--border)' }}>
               <small style={{ color: 'var(--text-muted)' }}>Department</small>
-              <strong style={{ display: 'block', fontSize: 16, marginTop: 4 }}>{currentCourse.department}</strong>
+              <strong style={{ display: 'block', fontSize: 16, marginTop: 4 }}>{currentCourse?.departmentId ?? '—'}</strong>
             </div>
             <div style={{ padding: 14, borderRadius: 12, border: '1px solid var(--border)' }}>
               <small style={{ color: 'var(--text-muted)' }}>Credits & Semester</small>
-              <strong style={{ display: 'block', fontSize: 16, marginTop: 4 }}>{currentCourse.credits} Credits · {currentCourse.semester}</strong>
+              <strong style={{ display: 'block', fontSize: 16, marginTop: 4 }}>
+                {currentCourse?.credits ?? '—'} Credits · {selectedClass?.semester?.name ?? '—'}
+              </strong>
             </div>
             <div style={{ padding: 14, borderRadius: 12, border: '1px solid var(--border)' }}>
               <small style={{ color: 'var(--text-muted)' }}>Instructor</small>
-              <strong style={{ display: 'block', fontSize: 16, marginTop: 4 }}>{currentCourse.lecturer}</strong>
+              <strong style={{ display: 'block', fontSize: 16, marginTop: 4 }}>—</strong>
             </div>
           </div>
 
@@ -888,6 +708,11 @@ export default function Learning() {
               </article>
             );
           })}
+          {modules.length === 0 && (
+            <div className="foundation-panel" style={{ padding: 18, color: 'var(--text-muted)' }}>
+              No syllabus modules are available for this class yet.
+            </div>
+          )}
         </section>
       )}
 
@@ -896,7 +721,7 @@ export default function Learning() {
         <section className="foundation-panel" style={{ overflow: 'hidden' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px', borderBottom: '1px solid var(--border)' }}>
             <strong style={{ fontSize: 14 }}>Course Assignments</strong>
-            <button type="button" className="foundation-primary" onClick={() => setAssignmentModalOpen(true)}>
+            <button type="button" className="foundation-primary" disabled={!selectedClass} onClick={() => setAssignmentModalOpen(true)}>
               <Plus size={14} /> Create assignment
             </button>
           </div>
@@ -930,6 +755,9 @@ export default function Learning() {
               </div>
             </article>
           ))}
+          {assignments.length === 0 && (
+            <p style={{ margin: 16, color: 'var(--text-muted)', fontSize: 13 }}>No assignments are available for this class yet.</p>
+          )}
         </section>
       )}
 
@@ -983,15 +811,17 @@ export default function Learning() {
               )}
             </div>
           ) : (
-            quizzes.map((quiz) => (
-              <article key={quiz.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
-                <div>
-                  <strong style={{ display: 'block' }}>{quiz.title}</strong>
-                  <small style={{ color: 'var(--text-muted)' }}>{quiz.timeLimitMin} minutes · {quiz.maxAttempts} attempt(s)</small>
-                </div>
-                <button type="button" className="foundation-primary" onClick={() => startQuiz(quiz)}>Start quiz</button>
-              </article>
-            ))
+            quizzes.length === 0
+              ? <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>No quizzes are available for this class yet.</p>
+              : quizzes.map((quiz) => (
+                  <article key={quiz.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
+                    <div>
+                      <strong style={{ display: 'block' }}>{quiz.title}</strong>
+                      <small style={{ color: 'var(--text-muted)' }}>{quiz.timeLimitMin} minutes · {quiz.maxAttempts} attempt(s)</small>
+                    </div>
+                    <button type="button" className="foundation-primary" onClick={() => startQuiz(quiz)}>Start quiz</button>
+                  </article>
+                ))
           )}
         </section>
       )}
@@ -1003,7 +833,7 @@ export default function Learning() {
             <h2 style={{ margin: 0, fontSize: 15 }}>Add private note</h2>
             <input name="title" required placeholder="Note title" style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 12px' }} />
             <textarea name="content" required placeholder="Capture key ideas or questions..." style={{ minHeight: 150, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: 12, resize: 'vertical' }} />
-            <button type="submit" className="foundation-primary"><StickyNote size={14} /> Save note</button>
+            <button type="submit" className="foundation-primary" disabled={!selectedClass}><StickyNote size={14} /> Save note</button>
           </form>
           <div className="foundation-panel" style={{ padding: 16, display: 'grid', gap: 10 }}>
             {notes.length === 0 ? (
@@ -1031,18 +861,20 @@ export default function Learning() {
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
               <input name="pinned" type="checkbox" /> Pin to the top
             </label>
-            <button type="submit" className="foundation-primary"><Megaphone size={14} /> Publish</button>
+            <button type="submit" className="foundation-primary" disabled={!selectedClass}><Megaphone size={14} /> Publish</button>
           </form>
           <div className="foundation-panel" style={{ padding: 16, display: 'grid', gap: 10 }}>
-            {announcements.map((announcement) => (
-              <article key={announcement.id} style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                  <strong>{announcement.pinned ? 'Pinned · ' : ''}{announcement.title}</strong>
-                  <small style={{ color: 'var(--text-muted)' }}>{new Date(announcement.createdAt).toLocaleDateString()}</small>
-                </div>
-                <p style={{ margin: '8px 0 0', color: 'var(--text-secondary)', fontSize: 13 }}>{announcement.body}</p>
-              </article>
-            ))}
+            {announcements.length === 0
+              ? <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>No announcements are available for this class yet.</p>
+              : announcements.map((announcement) => (
+                  <article key={announcement.id} style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <strong>{announcement.pinned ? 'Pinned · ' : ''}{announcement.title}</strong>
+                      <small style={{ color: 'var(--text-muted)' }}>{new Date(announcement.createdAt).toLocaleDateString()}</small>
+                    </div>
+                    <p style={{ margin: '8px 0 0', color: 'var(--text-secondary)', fontSize: 13 }}>{announcement.body}</p>
+                  </article>
+                ))}
           </div>
         </section>
       )}
@@ -1077,25 +909,27 @@ export default function Learning() {
               style={{ minHeight: 80, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: 10 }}
             />
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button type="submit" className="foundation-primary">
+              <button type="submit" className="foundation-primary" disabled={!selectedClass}>
                 <Send size={14} /> Post question
               </button>
             </div>
           </form>
 
           <div className="foundation-panel" style={{ padding: 16, display: 'grid', gap: 12 }}>
-            {discussions.map((d) => (
-              <article key={d.id} style={{ padding: 14, borderRadius: 10, border: '1px solid var(--border)', display: 'grid', gap: 6 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <strong style={{ fontSize: 14, color: 'var(--text-primary)' }}>
-                    <MessageSquare size={14} style={{ verticalAlign: 'middle', marginRight: 6, color: 'var(--indigo-400)' }} />
-                    {d.title}
-                  </strong>
-                  <span className="badge badge-muted">{d.authorName} · {d.authorRole}</span>
-                </div>
-                <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>{d.body}</p>
-              </article>
-            ))}
+            {discussions.length === 0
+              ? <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>No discussions are available for this class yet.</p>
+              : discussions.map((d) => (
+                  <article key={d.id} style={{ padding: 14, borderRadius: 10, border: '1px solid var(--border)', display: 'grid', gap: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <strong style={{ fontSize: 14, color: 'var(--text-primary)' }}>
+                        <MessageSquare size={14} style={{ verticalAlign: 'middle', marginRight: 6, color: 'var(--indigo-400)' }} />
+                        {d.title}
+                      </strong>
+                      <span className="badge badge-muted">{d.authorName} · {d.authorRole}</span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>{d.body}</p>
+                  </article>
+                ))}
           </div>
         </section>
       )}

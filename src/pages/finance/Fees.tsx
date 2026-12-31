@@ -1,6 +1,7 @@
 import { Receipt, AlertTriangle, CheckCircle2, Clock, Send, Eye } from 'lucide-react';
-import { feeInvoices } from '../../types/mockData';
+import type { FeeInvoice } from '../../types';
 
+const feeInvoices: FeeInvoice[] = [];
 const statusConfig = {
   paid:     { badge: 'badge-emerald', icon: <CheckCircle2 size={10} />, label: 'Paid' },
   partial:  { badge: 'badge-sky',     icon: <Clock size={10} />,         label: 'Partial' },
@@ -13,6 +14,7 @@ export default function Fees() {
   const collected  = feeInvoices.reduce((s, f) => s + f.paidAmount, 0);
   const outstanding = total - collected;
   const overdueCount = feeInvoices.filter(f => f.status === 'overdue').length;
+  const collectionRate = total > 0 ? Math.round((collected / total) * 100) : 0;
 
   return (
     <main className="page">
@@ -21,7 +23,7 @@ export default function Fees() {
           <h1 className="page-title">Fee Collection</h1>
           <p className="page-subtitle">Automated invoicing, debtor ledger, and payment plan tracking.</p>
         </div>
-        <button className="btn btn-primary" id="btn-bulk-invoice">
+        <button className="btn btn-primary" id="btn-bulk-invoice" disabled>
           <Send size={15} /> Send Bulk Invoices
         </button>
       </div>
@@ -73,7 +75,9 @@ export default function Fees() {
               </tr>
             </thead>
             <tbody>
-              {feeInvoices.map(inv => {
+              {feeInvoices.length === 0 ? (
+                <tr><td colSpan={8} className="text-muted" style={{ textAlign: 'center', padding: 24 }}>No fee invoices available yet.</td></tr>
+              ) : feeInvoices.map(inv => {
                 const balance = inv.totalAmount - inv.paidAmount;
                 const sc = statusConfig[inv.status];
                 return (
@@ -103,10 +107,10 @@ export default function Fees() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-muted)' }}>
               <span>Collection Rate</span>
-              <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{Math.round((collected / total) * 100)}%</span>
+              <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{collectionRate}%</span>
             </div>
             <div className="progress-bar" style={{ height: 8 }}>
-              <div className="progress-fill" style={{ width: `${(collected / total) * 100}%`, background: 'var(--emerald-500)' }} />
+              <div className="progress-fill" style={{ width: `${collectionRate}%`, background: 'var(--emerald-500)' }} />
             </div>
           </div>
         </div>

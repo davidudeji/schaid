@@ -58,30 +58,27 @@ export default function LandingPage() {
           <div className="brand-hero-preview" aria-label="Schaid platform preview">
             <div className="brand-preview-topbar">
               <div className="brand-preview-brand"><img src={schaidLogo} alt="" /></div>
-              <span>2026 / 2027</span>
+              <span>Institution workspace</span>
             </div>
             <div className="brand-preview-content">
               <div className="brand-preview-heading">
-                <div><span>Institution overview</span><strong>Good morning, David</strong></div>
-                <span className="brand-preview-status"><CircleCheck size={13} /> Systems ready</span>
+                <div><span>Institution overview</span><strong>Workspace preview</strong></div>
+                <span className="brand-preview-status"><CircleCheck size={13} /> Ready to connect</span>
               </div>
               <div className="brand-preview-metrics">
-                <div><span>Students</span><strong>842</strong><small>+12 this month</small></div>
-                <div><span>Attendance</span><strong>91.4%</strong><small>38 active classes</small></div>
-                <div><span>Fees collected</span><strong>74%</strong><small>GH₵ 1.84M</small></div>
+                <div><span>Students</span><strong>—</strong><small>Institution records</small></div>
+                <div><span>Classes</span><strong>—</strong><small>Academic records</small></div>
+                <div><span>Finance</span><strong>—</strong><small>Finance records</small></div>
               </div>
               <div className="brand-preview-grid">
                 <div className="brand-preview-chart">
-                  <div><span>Academic performance</span><strong>Semester 1</strong></div>
-                  <div className="brand-preview-bars" aria-hidden="true">
-                    <span style={{ height: '42%' }} /><span style={{ height: '68%' }} /><span style={{ height: '55%' }} />
-                    <span style={{ height: '82%' }} /><span style={{ height: '74%' }} /><span style={{ height: '91%' }} />
-                  </div>
+                  <div><span>Academic activity</span><strong>No records yet</strong></div>
+                  <p style={{ margin: '24px 0 0', color: 'var(--text-muted)', fontSize: 12 }}>Live activity appears when your institution data is connected.</p>
                 </div>
                 <div className="brand-preview-list">
-                  <div><CalendarDays size={14} /><span>Database Systems</span><strong>08:30</strong></div>
-                  <div><CalendarDays size={14} /><span>Mechanics</span><strong>10:00</strong></div>
-                  <div><CalendarDays size={14} /><span>Management</span><strong>12:30</strong></div>
+                  <div><CalendarDays size={14} /><span>Timetable</span><strong>—</strong></div>
+                  <div><CalendarDays size={14} /><span>Attendance</span><strong>—</strong></div>
+                  <div><CalendarDays size={14} /><span>Assessments</span><strong>—</strong></div>
                 </div>
               </div>
             </div>

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Package, Cpu, FlaskConical, BookMarked, Armchair, Search, AlertTriangle, CheckCircle2, MoreVertical } from 'lucide-react';
-import { inventory } from '../../types/mockData';
 import type { InventoryItem } from '../../types';
+
+const inventory: InventoryItem[] = [];
 
 const categoryIcons: Record<InventoryItem['category'], React.ReactNode> = {
   electronics: <Cpu size={16} />,
@@ -37,7 +38,7 @@ export default function Inventory() {
           <h1 className="page-title">Inventory & Assets</h1>
           <p className="page-subtitle">Track physical resources, library stock, and room allocations.</p>
         </div>
-        <button className="btn btn-primary" id="btn-add-inventory">
+        <button className="btn btn-primary" id="btn-add-inventory" disabled>
           <Package size={15} />
           Add Item
         </button>
@@ -92,7 +93,9 @@ export default function Inventory() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map(item => (
+              {filtered.length === 0 ? (
+                <tr><td colSpan={7} className="text-muted" style={{ textAlign: 'center', padding: 24 }}>No inventory records available yet.</td></tr>
+              ) : filtered.map(item => (
                 <tr key={item.id}>
                   <td>
                     <div className="flex items-center gap-2">

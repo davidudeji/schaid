@@ -663,7 +663,7 @@ export interface SchaidStore {
   }>;
 }
 
-export function createSeededStore(): SchaidStore {
+export function createSeededStore(options: { includeSampleData?: boolean } = {}): SchaidStore {
   const demoPassHash = hashPassword('SchaidDemo2026!');
 
   const instUnn: InstitutionRecord = {
@@ -1265,6 +1265,64 @@ export function createSeededStore(): SchaidStore {
       },
     ],
   };
+
+  if (options.includeSampleData === false) {
+    store.institutions = [instUnn];
+    store.memberships = store.memberships.filter((membership) => membership.institutionId === instUnn.id);
+    const emptyCollectionKeys = [
+      'invitations',
+      'passwordResets',
+      'refreshSessions',
+      'auditEntries',
+      'notifications',
+      'outboxJobs',
+      'files',
+      'sessions',
+      'semesters',
+      'faculties',
+      'departments',
+      'branches',
+      'employeeAttendanceProfiles',
+      'employeeClockEvents',
+      'attendanceCorrections',
+      'attendanceExceptionRecords',
+      'programs',
+      'courses',
+      'classes',
+      'allocations',
+      'enrollments',
+      'studentFeeAccounts',
+      'creditWaivers',
+      'courseChangeRequests',
+      'academicResults',
+      'gradeSheets',
+      'gradeAmendments',
+      'timetableSlots',
+      'calendarEvents',
+      'availabilitySlots',
+      'appointments',
+      'modules',
+      'lessons',
+      'lessonProgress',
+      'materials',
+      'materialProgress',
+      'discussions',
+      'assignments',
+      'submissions',
+      'quizzes',
+      'quizAttempts',
+      'studentNotes',
+      'announcements',
+      'attendanceSessions',
+      'assessmentComponents',
+      'gradeScores',
+      'researchProjects',
+      'personalTasks',
+    ] as const;
+    for (const key of emptyCollectionKeys) {
+      store[key].length = 0;
+    }
+  }
 
   return store;
 }

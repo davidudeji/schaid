@@ -2,17 +2,16 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Archive, ArrowRight, BookOpen, Filter, Plus, Search, X } from 'lucide-react';
 import { apiFetch, ApiClientError, getStoredToken } from '../../lib/api';
-import { courses as seedCourses } from '../../types/mockData';
 
 interface CourseItem {
   id: string;
   code: string;
   title: string;
-  department: string;
+  department?: string;
   credits: number;
-  lecturer: string;
-  enrolledCount: number;
-  semester: string;
+  lecturer?: string;
+  enrolledCount?: number;
+  semester?: string;
   gradeLevel: string;
   courseType: 'CORE' | 'ELECTIVE' | 'GENERAL';
   prerequisiteCourseId?: string;
@@ -20,38 +19,34 @@ interface CourseItem {
   status: 'active' | 'completed' | 'upcoming' | 'archived';
 }
 
-const initialCourses: CourseItem[] = seedCourses.map((c, idx) => ({
-  ...c,
-  gradeLevel: idx % 2 === 0 ? 'Level 300' : 'Level 200',
-  courseType: 'CORE',
-  description: `${c.title} — core curriculum covering foundational theory, practical labs, and semester assessments.`,
-}));
-
 export default function Courses() {
   const [query, setQuery] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('ALL');
   const [levelFilter, setLevelFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [courseList, setCourseList] = useState<CourseItem[]>(initialCourses);
+  const [courseList, setCourseList] = useState<CourseItem[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!getStoredToken()) return;
+    if (!getStoredToken()) {
+      setError('Sign in to load the institution course catalog.');
+      return;
+    }
     let cancelled = false;
     apiFetch<{ items: Array<{ id: string; code: string; title: string; credits: number; description?: string; gradeLevel?: string; courseType?: 'CORE' | 'ELECTIVE' | 'GENERAL'; prerequisiteCourseId?: string; archivedAt?: string }> }>('/admin/courses')
       .then((res) => {
-        if (cancelled || !res.items.length) return;
+        if (cancelled) return;
         setCourseList(
           res.items.map((item) => ({
             id: item.id,
             code: item.code,
             title: item.title,
-            department: 'Computer Science',
+            department: undefined,
             credits: item.credits,
-            lecturer: 'Prof. Kweku Mensah',
-            enrolledCount: 24,
-            semester: '2026/2027 Sem 1',
+            lecturer: undefined,
+            enrolledCount: undefined,
+            semester: undefined,
             gradeLevel: item.gradeLevel ?? 'Level 300',
             courseType: item.courseType ?? 'CORE',
             prerequisiteCourseId: item.prerequisiteCourseId,
@@ -59,16 +54,17 @@ export default function Courses() {
             status: item.archivedAt ? 'archived' : 'active',
           })),
         );
+        setError('');
       })
-      .catch(() => {
-        // Keep seeded demo catalog if API is unavailable or unauthenticated
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof ApiClientError ? err.message : 'Unable to load the course catalog.');
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const departments = Array.from(new Set(courseList.map((c) => c.department)));
+  const departments = Array.from(new Set(courseList.map((c) => c.department).filter((value): value is string => Boolean(value))));
   const gradeLevels = Array.from(new Set(courseList.map((c) => c.gradeLevel)));
 
   const visible = courseList.filter((course) => {
@@ -86,7 +82,6 @@ export default function Courses() {
     const form = new FormData(event.currentTarget);
     const code = String(form.get('code') ?? '').trim().toUpperCase();
     const title = String(form.get('title') ?? '').trim();
-    const department = String(form.get('department') ?? 'Computer Science');
     const gradeLevel = String(form.get('gradeLevel') ?? 'Level 300');
     const level = Number(gradeLevel.match(/\d+/)?.[0] ?? 300);
     const semester = String(form.get('semester') ?? 'FIRST') as 'FIRST' | 'SECOND';
@@ -100,74 +95,47 @@ export default function Courses() {
       return;
     }
 
-    if (getStoredToken()) {
-      try {
-        const res = await apiFetch<{ course: { id: string; code: string; title: string; credits: number; description?: string; gradeLevel?: string } }>(
-          '/admin/courses',
-          {
-            method: 'POST',
-            body: JSON.stringify({ code, title, credits, description, gradeLevel, level, semester, courseType, prerequisiteCourseId }),
-          },
-        );
-        setCourseList((list) => [
-          ...list,
-          {
-            id: res.course.id,
-            code: res.course.code,
-            title: res.course.title,
-            department,
-            credits: res.course.credits,
-            lecturer: 'TBA',
-            enrolledCount: 0,
-            semester: '2026/2027 Sem 1',
-            gradeLevel: res.course.gradeLevel ?? gradeLevel,
-            courseType,
-            prerequisiteCourseId,
-            description: res.course.description ?? description,
-            status: 'active',
-          },
-        ]);
-        setError('');
-        setModalOpen(false);
-        return;
-      } catch (err) {
-        if (err instanceof ApiClientError) {
-          setError(err.message);
-          return;
-        }
-      }
+    if (!getStoredToken()) {
+      setError('Sign in to create a course.');
+      return;
     }
 
-    setCourseList((list) => [
-      ...list,
-      {
-        id: `c-${Date.now()}`,
-        code,
-        title,
-        department,
-        credits,
-        lecturer: 'TBA',
-        enrolledCount: 0,
-        semester: '2026/2027 Sem 1',
-        gradeLevel,
-        courseType,
-        prerequisiteCourseId,
-        description: description || 'Course description pending.',
-        status: 'upcoming',
-      },
-    ]);
-    setError('');
-    setModalOpen(false);
+    try {
+      const res = await apiFetch<{ course: { id: string; code: string; title: string; credits: number; description?: string; gradeLevel?: string } }>(
+        '/admin/courses',
+        {
+          method: 'POST',
+          body: JSON.stringify({ code, title, credits, description, gradeLevel, level, semester, courseType, prerequisiteCourseId }),
+        },
+      );
+      setCourseList((list) => [
+        ...list,
+        {
+          id: res.course.id,
+          code: res.course.code,
+          title: res.course.title,
+          credits: res.course.credits,
+          gradeLevel: res.course.gradeLevel ?? gradeLevel,
+          courseType,
+          prerequisiteCourseId,
+          description: res.course.description ?? description,
+          status: 'active',
+        },
+      ]);
+      setError('');
+      setModalOpen(false);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Unable to create course.');
+    }
   }
 
-  function archiveCourse(id: string) {
-    setCourseList((list) =>
-      list.map((course) =>
-        course.id === id
-          ? { ...course, status: course.status === 'archived' ? 'active' : 'archived' }
-          : course,
-      ),
-    );
+  async function deleteCourse(id: string) {
+    try {
+      await apiFetch(`/admin/courses/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      setCourseList((list) => list.filter((course) => course.id !== id));
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Unable to delete course.');
+    }
   }
 
   return (
@@ -188,6 +156,8 @@ export default function Courses() {
           <Plus size={15} /> Create course
         </button>
       </header>
+
+      {error && <div className="auth-notice" role="alert">{error}</div>}
 
       <section className="foundation-toolbar" style={{ flexWrap: 'wrap', gap: 10 }}>
         <div className="foundation-search" style={{ flex: '1 1 260px' }}>
@@ -252,13 +222,13 @@ export default function Courses() {
               <span><BookOpen size={16} /></span>
               <div>
                 <strong>{course.code} · {course.title}</strong>
-                <small>{course.lecturer}</small>
+                <small>{course.lecturer ?? 'Lecturer not assigned'}</small>
               </div>
             </div>
-            <span>{course.department}</span>
+            <span>{course.department ?? '—'}</span>
             <span>{course.gradeLevel}</span>
             <span>{course.credits}</span>
-            <span>{course.enrolledCount}</span>
+            <span>{course.enrolledCount ?? '—'}</span>
             <span className={`status-badge status-${course.status === 'active' ? 'active' : 'pending'}`}>
               {course.status}
             </span>
@@ -272,9 +242,9 @@ export default function Courses() {
               </Link>
               <button
                 type="button"
-                title={course.status === 'archived' ? 'Restore course' : 'Archive course'}
+                title="Delete course"
                 aria-label={`Archive ${course.code}`}
-                onClick={() => archiveCourse(course.id)}
+                onClick={() => void deleteCourse(course.id)}
               >
                 <Archive size={15} />
               </button>
@@ -283,7 +253,7 @@ export default function Courses() {
         ))}
         {visible.length === 0 && (
           <div style={{ padding: 28, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-            No courses match your current filters.
+            {courseList.length === 0 ? 'No courses available yet.' : 'No courses match your current filters.'}
           </div>
         )}
       </section>
@@ -316,17 +286,6 @@ export default function Courses() {
               <input name="title" required maxLength={120} placeholder="Course title" />
             </label>
             <div className="modal-fields">
-              <label>
-                <span>Department</span>
-                <select name="department">
-                  <option>Computer Science</option>
-                  <option>Engineering</option>
-                  <option>Business</option>
-                  <option>Law</option>
-                  <option>Mathematics</option>
-                  <option>Physics</option>
-                </select>
-              </label>
               <label>
                 <span>Grade / Level</span>
                 <select name="gradeLevel" defaultValue="Level 300">

@@ -159,20 +159,18 @@ export function Login() {
 export function ChooseInstitution() {
   const navigate = useNavigate();
   const { memberships, activeInstitutionId, switchInstitution } = useAuth();
-  const fallbackList = [
-    { id: 'mem_1', institutionId: 'inst_unn', institution: { id: 'inst_unn', name: 'University of Nigeria Nsukka', shortCode: 'UNN', country: 'Nigeria', timeZone: 'Africa/Lagos', status: 'ACTIVE' }, roleKeys: ['school_admin'] },
-    { id: 'mem_2', institutionId: 'inst_sbs', institution: { id: 'inst_sbs', name: 'Schaid Business School', shortCode: 'SBS', country: 'Nigeria', timeZone: 'Africa/Lagos', status: 'ACTIVE' }, roleKeys: ['school_admin'] },
-  ];
-  const list = memberships.length > 0 ? memberships : fallbackList;
-  const [selected, setSelected] = useState(activeInstitutionId ?? list[0]?.institutionId ?? 'inst_unn');
+  const list = memberships;
+  const [selected, setSelected] = useState(activeInstitutionId ?? list[0]?.institutionId ?? '');
   const [error, setError] = useState('');
 
   const handleContinue = async () => {
     setError('');
+    if (!selected) {
+      setError('No active institution membership is available for this account.');
+      return;
+    }
     try {
-      if (memberships.length > 0) {
-        await switchInstitution(selected);
-      }
+      await switchInstitution(selected);
       navigate('/app');
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to switch institution.');
@@ -207,7 +205,8 @@ export function ChooseInstitution() {
             </button>
           ))}
         </div>
-        <button className="auth-submit" type="button" onClick={handleContinue}>
+        {list.length === 0 && <p className="auth-help">No active institution memberships are available for this account.</p>}
+        <button className="auth-submit" type="button" onClick={handleContinue} disabled={list.length === 0}>
           Continue <ArrowRight size={16} />
         </button>
       </div>
@@ -358,7 +357,7 @@ export function ConfirmPasswordReset() {
 
 export function Profile() {
   const { user, refreshMe, permissions } = useAuth();
-  const [name, setName] = useState(user?.name ?? 'David Udeji');
+  const [name, setName] = useState(user?.name ?? '');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [timeZone, setTimeZone] = useState(user?.timeZone ?? 'Africa/Lagos');
   const [saved, setSaved] = useState('');
@@ -430,7 +429,7 @@ export function Profile() {
     }));
   };
 
-  const initials = (user?.name ?? 'AO')
+  const initials = (user?.name ?? '')
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
@@ -445,8 +444,8 @@ export function Profile() {
       <div className="profile-grid">
         <section className="foundation-panel profile-card">
           <div className="profile-avatar">{initials}</div>
-          <h2>{user?.name ?? 'David Udeji'}</h2>
-          <p>{user?.email ?? 'admin@unn.edu'}</p>
+          <h2>{user?.name ?? 'Account'}</h2>
+          <p>{user?.email ?? ''}</p>
           <span className="status-badge status-active">Active</span>
         </section>
         <form className="foundation-panel profile-form" onSubmit={submit}>
@@ -454,7 +453,7 @@ export function Profile() {
           {profileError && <div className="auth-notice" role="alert">{profileError}</div>}
           {saved && <div className="auth-notice">{saved}</div>}
           <label><span>Full name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <label><span>Phone</span><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+233 24 000 0000" /></label>
+          <label><span>Phone</span><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+234 800 000 0000" /></label>
           <h2>Preferences</h2>
           <div className="profile-fields">
             <label><span>Time zone</span><select value={timeZone} onChange={(e) => setTimeZone(e.target.value)}><option>Africa/Lagos</option><option>UTC</option></select></label>

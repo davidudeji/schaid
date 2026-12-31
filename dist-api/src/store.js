@@ -96,7 +96,7 @@ export function getPermissionsForRoles(roleKeys) {
     }
     return Array.from(set);
 }
-export function createSeededStore() {
+export function createSeededStore(options = {}) {
     const demoPassHash = hashPassword('SchaidDemo2026!');
     const instUnn = {
         id: 'inst_unn',
@@ -689,5 +689,62 @@ export function createSeededStore() {
             },
         ],
     };
+    if (options.includeSampleData === false) {
+        store.institutions = [instUnn];
+        store.memberships = store.memberships.filter((membership) => membership.institutionId === instUnn.id);
+        const emptyCollectionKeys = [
+            'invitations',
+            'passwordResets',
+            'refreshSessions',
+            'auditEntries',
+            'notifications',
+            'outboxJobs',
+            'files',
+            'sessions',
+            'semesters',
+            'faculties',
+            'departments',
+            'branches',
+            'employeeAttendanceProfiles',
+            'employeeClockEvents',
+            'attendanceCorrections',
+            'attendanceExceptionRecords',
+            'programs',
+            'courses',
+            'classes',
+            'allocations',
+            'enrollments',
+            'studentFeeAccounts',
+            'creditWaivers',
+            'courseChangeRequests',
+            'academicResults',
+            'gradeSheets',
+            'gradeAmendments',
+            'timetableSlots',
+            'calendarEvents',
+            'availabilitySlots',
+            'appointments',
+            'modules',
+            'lessons',
+            'lessonProgress',
+            'materials',
+            'materialProgress',
+            'discussions',
+            'assignments',
+            'submissions',
+            'quizzes',
+            'quizAttempts',
+            'studentNotes',
+            'announcements',
+            'attendanceSessions',
+            'assessmentComponents',
+            'gradeScores',
+            'researchProjects',
+            'personalTasks',
+        ];
+        for (const key of emptyCollectionKeys) {
+            store[key].length = 0;
+        }
+    }
     return store;
 }

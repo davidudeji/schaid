@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, BarChart2, Download, Printer, Star } from 'lucide-react';
-import { grades as seedGrades, courses } from '../../types/mockData';
-import type { CourseGrade } from '../../types';
+import type { Course, CourseGrade } from '../../types';
+
+const courses: Course[] = [];
 
 const gradeColor = (grade: string) => {
   if (['A+', 'A', 'A-'].includes(grade)) return 'var(--emerald-400)';
@@ -23,10 +24,10 @@ function computeLetterAndGpa(percent: number): { grade: string; gpa: number } {
 }
 
 export default function Grades() {
-  const [selectedCourse, setSelectedCourse] = useState(courses[0].id);
+  const [selectedCourse, setSelectedCourse] = useState<string | null>(null);
   const [weights, setWeights] = useState([30, 30, 40]);
-  const [rows, setRows] = useState<CourseGrade[]>(seedGrades);
-  const course = courses.find((c) => c.id === selectedCourse) ?? courses[0];
+  const [rows, setRows] = useState<CourseGrade[]>([]);
+  const course = courses.find((c) => c.id === selectedCourse);
 
   const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
 
@@ -44,9 +45,15 @@ export default function Grades() {
     });
   }, [rows, weights, weightTotal]);
 
-  const avgTotal = computedRows.reduce((s, g) => s + g.total, 0) / computedRows.length;
-  const avgGPA = computedRows.reduce((s, g) => s + g.gpa, 0) / computedRows.length;
-  const passRate = Math.round((computedRows.filter((g) => g.total >= 50).length / computedRows.length) * 100);
+  const avgTotal = computedRows.length > 0
+    ? computedRows.reduce((s, g) => s + g.total, 0) / computedRows.length
+    : 0;
+  const avgGPA = computedRows.length > 0
+    ? computedRows.reduce((s, g) => s + g.gpa, 0) / computedRows.length
+    : 0;
+  const passRate = computedRows.length > 0
+    ? Math.round((computedRows.filter((g) => g.total >= 50).length / computedRows.length) * 100)
+    : 0;
 
   function updateMark(studentId: string, field: 'ca1' | 'ca2' | 'midterm' | 'exam', raw: string, max: number) {
     const val = Math.max(0, Math.min(max, Number(raw) || 0));
@@ -56,6 +63,7 @@ export default function Grades() {
   }
 
   function exportCsv() {
+    if (!course || computedRows.length === 0) return;
     const header = ['Student', 'Matric No', 'CA 1 (/20)', 'CA 2 (/20)', 'Midterm (/30)', 'Exam (/80)', 'Cumulative %', 'Grade', 'GPA'];
     const lines = [
       header.join(','),
@@ -76,14 +84,14 @@ export default function Grades() {
     <main className="foundation-page">
       <header className="foundation-header">
         <div>
-          <p>Teaching · {course.code}</p>
+          <p>Teaching{course ? ` · ${course.code}` : ''}</p>
           <h1>Gradebook & GPA</h1>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button className="foundation-secondary" type="button" id="btn-print-grades" onClick={() => window.print()}>
+          <button className="foundation-secondary" type="button" id="btn-print-grades" onClick={() => window.print()} disabled={computedRows.length === 0}>
             <Printer size={15} />Print cards
           </button>
-          <button className="foundation-primary" type="button" id="btn-export-grades" onClick={exportCsv}>
+          <button className="foundation-primary" type="button" id="btn-export-grades" onClick={exportCsv} disabled={computedRows.length === 0}>
             <Download size={15} />Export CSV
           </button>
         </div>
@@ -109,6 +117,7 @@ export default function Grades() {
               {c.code}
             </button>
           ))}
+          {courses.length === 0 && <span className="text-muted">No courses available yet.</span>}
         </div>
       </div>
 
@@ -149,7 +158,7 @@ export default function Grades() {
       <div className="grid-4">
         <div className="stat-card">
           <div className="stat-card-top">
-            <div><div className="stat-label">Course</div><div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>{course.code}</div></div>
+            <div><div className="stat-label">Course</div><div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>{course?.code ?? '—'}</div></div>
             <div className="stat-icon" style={{ background: 'var(--indigo-glow)' }}><BarChart2 size={20} style={{ color: 'var(--indigo-400)' }} /></div>
           </div>
         </div>
@@ -176,7 +185,7 @@ export default function Grades() {
       {/* Interactive Grade Matrix Spreadsheet */}
       <div className="card">
         <div className="card-header">
-          <span className="card-title"><BarChart2 size={15} />Grade Matrix — {course.code}: {course.title}</span>
+          <span className="card-title"><BarChart2 size={15} />Grade Matrix{course ? ` — ${course.code}: ${course.title}` : ''}</span>
           <span className="badge badge-muted">{computedRows.length} students · Click cells to edit marks</span>
         </div>
         <div className="table-wrap">
@@ -195,7 +204,9 @@ export default function Grades() {
               </tr>
             </thead>
             <tbody>
-              {computedRows.map((g) => (
+              {computedRows.length === 0 ? (
+                <tr><td colSpan={9} className="text-muted" style={{ textAlign: 'center', padding: 24 }}>No grade records available yet.</td></tr>
+              ) : computedRows.map((g) => (
                 <tr key={g.studentId}>
                   <td><strong>{g.studentName}</strong></td>
                   <td className="text-sm">{g.matricNo}</td>

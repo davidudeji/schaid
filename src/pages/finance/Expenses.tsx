@@ -1,6 +1,9 @@
 import { TrendingDown, CheckCircle2, Clock, XCircle, PlusCircle } from 'lucide-react';
-import { expenses, revenueByMonth, expenseByMonth } from '../../types/mockData';
+import type { Expense } from '../../types';
 
+const expenses: Expense[] = [];
+const revenueByMonth: Array<{ month: string; value: number }> = [];
+const expenseByMonth: Array<{ month: string; value: number }> = [];
 const categoryColors: Record<string, string> = {
   utilities:   '#0EA5E9',
   salaries:    '#6366F1',
@@ -38,7 +41,7 @@ export default function Expenses() {
           <h1 className="page-title">Expense Tracking</h1>
           <p className="page-subtitle">Log operational costs, vendor bills, and live net margin reporting.</p>
         </div>
-        <button className="btn btn-primary" id="btn-log-expense">
+        <button className="btn btn-primary" id="btn-log-expense" disabled>
           <PlusCircle size={15} /> Log Expense
         </button>
       </div>
@@ -79,11 +82,15 @@ export default function Expenses() {
       <div className="grid-2">
         <div className="card">
           <div className="card-header"><span className="card-title">Revenue (6 months)</span></div>
-          <div className="card-body"><MiniChart data={revenueByMonth} color="var(--emerald-500)" /></div>
+          <div className="card-body">
+            {revenueByMonth.length > 0 ? <MiniChart data={revenueByMonth} color="var(--emerald-500)" /> : <p className="text-muted">No revenue data available yet.</p>}
+          </div>
         </div>
         <div className="card">
           <div className="card-header"><span className="card-title">Expenses (6 months)</span></div>
-          <div className="card-body"><MiniChart data={expenseByMonth} color="var(--rose-500)" /></div>
+          <div className="card-body">
+            {expenseByMonth.length > 0 ? <MiniChart data={expenseByMonth} color="var(--rose-500)" /> : <p className="text-muted">No expense data available yet.</p>}
+          </div>
         </div>
       </div>
 
@@ -91,7 +98,7 @@ export default function Expenses() {
       <div className="card">
         <div className="card-header"><span className="card-title"><TrendingDown size={15} />Expense Breakdown</span></div>
         <div className="card-body" style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          {Object.entries(categoryColors).map(([cat, color]) => {
+          {expenses.length === 0 ? <p className="text-muted">No expense categories to summarize yet.</p> : Object.entries(categoryColors).map(([cat, color]) => {
             const catTotal = expenses.filter(e => e.category === cat).reduce((s, e) => s + e.amount, 0);
             const pct = total > 0 ? Math.round((catTotal / total) * 100) : 0;
             return (
@@ -128,7 +135,9 @@ export default function Expenses() {
               </tr>
             </thead>
             <tbody>
-              {expenses.map(exp => (
+              {expenses.length === 0 ? (
+                <tr><td colSpan={6} className="text-muted" style={{ textAlign: 'center', padding: 24 }}>No expense entries available yet.</td></tr>
+              ) : expenses.map(exp => (
                 <tr key={exp.id}>
                   <td><strong>{exp.description}</strong></td>
                   <td>

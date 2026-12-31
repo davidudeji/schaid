@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Briefcase, DollarSign, Calendar, MoreVertical, PlusCircle, CheckCircle2, Coffee, XCircle } from 'lucide-react';
-import { staff } from '../../types/mockData';
+import { Briefcase, DollarSign, MoreVertical, PlusCircle, CheckCircle2, Coffee, XCircle } from 'lucide-react';
+import type { StaffMember } from '../../types';
 
+const staff: StaffMember[] = [];
 const contractColors: Record<string, string> = {
   full_time: 'badge-indigo',
   part_time: 'badge-amber',
@@ -28,7 +29,7 @@ export default function HR() {
           <h1 className="page-title">HR & Payroll</h1>
           <p className="page-subtitle">Manage staff records, salary disbursements, and leave workflows.</p>
         </div>
-        <button className="btn btn-primary" id="btn-add-staff">
+        <button className="btn btn-primary" id="btn-add-staff" disabled>
           <PlusCircle size={15} />
           Add Staff Member
         </button>
@@ -85,7 +86,9 @@ export default function HR() {
                 </tr>
               </thead>
               <tbody>
-                {staff.map(s => (
+                {staff.length === 0 ? (
+                  <tr><td colSpan={6} className="text-muted" style={{ textAlign: 'center', padding: 24 }}>No staff records available yet.</td></tr>
+                ) : staff.map(s => (
                   <tr key={s.id}>
                     <td>
                       <div className="flex items-center gap-2">
@@ -128,7 +131,9 @@ export default function HR() {
                 </tr>
               </thead>
               <tbody>
-                {staff.map(s => {
+                {staff.length === 0 ? (
+                  <tr><td colSpan={6} className="text-muted" style={{ textAlign: 'center', padding: 24 }}>No payroll records available yet.</td></tr>
+                ) : staff.map(s => {
                   const bonus = s.contractType === 'full_time' ? s.salary * 0.05 : 0;
                   const tax = (s.salary + bonus) * 0.15;
                   const net = s.salary + bonus - tax;
@@ -161,25 +166,7 @@ export default function HR() {
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <td><div className="flex items-center gap-2"><div className="avatar avatar-sm" style={{ background: '#F59E0B', color:'#fff' }}>YA</div><strong>Mr. Yaw Acheampong</strong></div></td>
-                  <td>Annual Leave</td>
-                  <td>Sep 1–14, 2026 (14 days)</td>
-                  <td><span className="badge badge-emerald"><CheckCircle2 size={10} />Approved</span></td>
-                  <td><button className="btn btn-sm btn-secondary" id="btn-leave-view-1"><Calendar size={12} />View</button></td>
-                </tr>
-                <tr>
-                  <td><div className="flex items-center gap-2"><div className="avatar avatar-sm" style={{ background: '#8B5CF6', color:'#fff' }}>KM</div><strong>Prof. Kweku Mensah</strong></div></td>
-                  <td>Sick Leave</td>
-                  <td>Sep 8–10, 2026 (3 days)</td>
-                  <td><span className="badge badge-amber"><Clock size={10} />Pending</span></td>
-                  <td>
-                    <div className="flex gap-2">
-                      <button className="btn btn-sm btn-primary" id="btn-leave-approve-2"><CheckCircle2 size={12} />Approve</button>
-                      <button className="btn btn-sm btn-danger" id="btn-leave-reject-2"><XCircle size={12} />Reject</button>
-                    </div>
-                  </td>
-                </tr>
+                <tr><td colSpan={5} className="text-muted" style={{ textAlign: 'center', padding: 24 }}>No leave requests available yet.</td></tr>
               </tbody>
             </table>
           </div>
@@ -187,9 +174,4 @@ export default function HR() {
       </div>
     </main>
   );
-}
-
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-function Clock({ size }: { size: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>;
 }

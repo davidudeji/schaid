@@ -1,5 +1,7 @@
 import { CreditCard, CheckCircle2, XCircle, Clock, Download, Zap } from 'lucide-react';
-import { transactions } from '../../types/mockData';
+import type { Transaction } from '../../types';
+
+const transactions: Transaction[] = [];
 
 const gatewayColors: Record<string, { color: string; bg: string }> = {
   stripe:      { color: '#818CF8', bg: 'rgba(129,140,248,0.12)' },
@@ -20,7 +22,7 @@ export default function Payments() {
           <h1 className="page-title">Payment Gateways</h1>
           <p className="page-subtitle">Stripe, Flutterwave, and PayPal integration — live transaction ledger.</p>
         </div>
-        <button className="btn btn-primary" id="btn-export-payments">
+        <button className="btn btn-primary" id="btn-export-payments" disabled>
           <Download size={15} /> Export Ledger
         </button>
       </div>
@@ -44,7 +46,7 @@ export default function Payments() {
                 </div>
               </div>
               <div className="progress-bar">
-                <div className="progress-fill" style={{ width: `${(gwTotal / total) * 100}%`, background: color }} />
+                <div className="progress-fill" style={{ width: `${total > 0 ? (gwTotal / total) * 100 : 0}%`, background: color }} />
               </div>
             </div>
           );
@@ -95,7 +97,9 @@ export default function Payments() {
               </tr>
             </thead>
             <tbody>
-              {transactions.map(tx => {
+              {transactions.length === 0 ? (
+                <tr><td colSpan={7} className="text-muted" style={{ textAlign: 'center', padding: 24 }}>No payment transactions available yet.</td></tr>
+              ) : transactions.map(tx => {
                 const gw = gatewayColors[tx.gateway];
                 return (
                   <tr key={tx.id}>
