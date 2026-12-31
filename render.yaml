@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: schaid
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build:render
+    startCommand: npm start
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: NODE_ENV
+        value: production
+      - key: VITE_API_URL
+        value: /api/v1
+      - key: JWT_SECRET
+        generateValue: true

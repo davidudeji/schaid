@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 import { errorHandler, notFound } from './errors.js';
 import { createSeededStore, type SchaidStore } from './store.js';
 import { createAuthRouter } from './routes/auth.js';
@@ -45,6 +46,25 @@ export function createApp(store: SchaidStore = createSeededStore()) {
   app.use('/api/v1', createAttendanceRouter(store));
   app.use('/api/v1', createPersonalTasksRouter(store));
   app.use('/api/v1', createAcademicRouter(store));
+
+  if (process.env.NODE_ENV === 'production') {
+    const frontendPath = resolve(process.cwd(), 'dist');
+    app.use(express.static(frontendPath));
+    app.use((request, response, next) => {
+      if (
+        request.method !== 'GET' ||
+        request.path === '/api' ||
+        request.path.startsWith('/api/')
+      ) {
+        next();
+        return;
+      }
+
+      response.sendFile(resolve(frontendPath, 'index.html'), (error) => {
+        if (error) next(error);
+      });
+    });
+  }
 
   app.use((request, _response, next) => {
     next(notFound(request.headers['x-request-id']?.toString() || randomUUID()));

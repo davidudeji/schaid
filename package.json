@@ -7,6 +7,8 @@
     "dev": "concurrently --kill-others --names api,web \"npm:dev:api\" \"npm:dev:web\"",
     "dev:web": "vite",
     "build": "tsc && vite build",
+    "build:render": "npm run build && npm run build:api",
+    "start": "node dist-api/src/index.js",
     "preview": "vite preview",
     "dev:api": "npm run build:api && node dist-api/src/index.js",
     "build:api": "tsc -p tsconfig.server.json",
