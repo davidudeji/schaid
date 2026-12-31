@@ -87,6 +87,12 @@ const navSections: NavSection[] = [
         requiredPermissions: ['attendance.view', 'attendance.check_in'],
       },
       {
+        to: '/app/attendance/manual',
+        label: 'Manual attendance',
+        icon: <ClipboardCheck size={16} />,
+        requiredPermissions: ['attendance.view', 'attendance.manage', 'teach.manage', 'teach.view_own'],
+      },
+      {
         to: '/app/attendance/check-in',
         label: 'Check in',
         icon: <ClipboardCheck size={16} />,

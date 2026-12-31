@@ -14,6 +14,7 @@ import { createHrAttendanceRouter } from './routes/hrAttendance.js';
 import { createAttendanceRouter } from './routes/attendance.js';
 import { createPersonalTasksRouter } from './routes/personalTasks.js';
 import { createAcademicRouter } from './routes/academic.js';
+import { createManualAttendanceRouter } from './routes/manualAttendance.js';
 
 export function createApp(store: SchaidStore = createSeededStore()) {
   const app = express();
@@ -46,6 +47,7 @@ export function createApp(store: SchaidStore = createSeededStore()) {
   app.use('/api/v1', createAttendanceRouter(store));
   app.use('/api/v1', createPersonalTasksRouter(store));
   app.use('/api/v1', createAcademicRouter(store));
+  app.use('/api/v1', createManualAttendanceRouter(store));
 
   if (process.env.NODE_ENV === 'production') {
     const frontendPath = resolve(process.cwd(), 'dist');

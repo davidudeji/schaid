@@ -45,6 +45,7 @@ import PlatformInstitutions from './pages/PlatformInstitutions';
 import HrAttendance from './pages/hr/Attendance';
 import UnifiedAttendance from './pages/attendance/UnifiedAttendance';
 import Tasks from './pages/tasks/Tasks';
+import ManualAttendance from './pages/attendance/ManualAttendance';
 
 export default function App() {
   return (
@@ -84,6 +85,7 @@ export default function App() {
           <Route path="attendance/approvals" element={<UnifiedAttendance initialTab="approvals" />} />
           <Route path="attendance/reports" element={<UnifiedAttendance initialTab="reports" />} />
           <Route path="attendance/locations" element={<UnifiedAttendance initialTab="locations" />} />
+          <Route path="attendance/manual" element={<ManualAttendance />} />
           <Route path="academic/grades"     element={<Grades />} />
           <Route path="academic/approvals" element={<GradeApprovals />} />
           <Route path="academic/learning"     element={<Learning />} />

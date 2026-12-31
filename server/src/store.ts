@@ -593,6 +593,68 @@ export interface SchaidStore {
       verificationStatus?: LocationVerificationStatus;
     }>;
   }>;
+  manualAttendanceTemplates: Array<{
+    id: string;
+    institutionId: string;
+    name: string;
+    description?: string;
+    category: 'LECTURE' | 'DAILY' | 'EXAMINATION' | 'EVENT';
+    status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+    version: number;
+    title: string;
+    orientation: 'PORTRAIT' | 'LANDSCAPE';
+    createdById: string;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  manualAttendanceSheetInstances: Array<{
+    id: string;
+    institutionId: string;
+    templateId: string;
+    templateVersion: number;
+    attendanceSessionId: string;
+    classId: string;
+    referenceCode: string;
+    sheetTokenHash: string;
+    rosterSnapshotHash: string;
+    rosterSnapshot: Array<{ membershipId: string; studentNumber: string; name: string }>;
+    generatedById: string;
+    generatedAt: string;
+  }>;
+  manualAttendanceImportBatches: Array<{
+    id: string;
+    institutionId: string;
+    sheetInstanceId?: string;
+    attendanceSessionId: string;
+    uploadedById: string;
+    status: 'UPLOADED' | 'QUEUED' | 'PROCESSING' | 'REVIEW_REQUIRED' | 'SUBMITTED' | 'APPROVED' | 'IMPORTED' | 'FAILED' | 'REJECTED' | 'RETURNED_FOR_CORRECTION' | 'CANCELLED';
+    originalFileName: string;
+    mimeType: string;
+    fileSize: number;
+    fileSha256: string;
+    pageCount: number;
+    rows: Array<{
+      id: string;
+      pageNumber: number;
+      rowNumber: number;
+      expectedMembershipId?: string;
+      matchedMembershipId?: string;
+      extractedStudentIdentifier: string;
+      provisionalStatus: 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED' | 'UNMARKED';
+      finalStatus: 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED' | 'UNMARKED' | null;
+      confidence: number;
+      validationFlags: string[];
+      isExcluded: boolean;
+      reviewReason?: string;
+    }>;
+    submittedAt?: string;
+    approvedById?: string;
+    approvedAt?: string;
+    importedAt?: string;
+    rejectionReason?: string;
+    createdAt: string;
+    updatedAt: string;
+  }>;
   assessmentComponents: Array<{ id: string; institutionId: string; classId: string; name: string; maxScore: number; weightPercent: number }>;
   gradeScores: Array<{
     id: string;
@@ -1195,6 +1257,24 @@ export function createSeededStore(options: { includeSampleData?: boolean } = {})
         records: [],
       },
     ],
+    manualAttendanceTemplates: [
+      {
+        id: 'mat_standard',
+        institutionId: 'inst_unn',
+        name: 'Standard Lecture Attendance',
+        description: 'A4 portrait register for course lectures.',
+        category: 'LECTURE',
+        status: 'PUBLISHED',
+        version: 1,
+        title: 'LECTURE ATTENDANCE REGISTER',
+        orientation: 'PORTRAIT',
+        createdById: 'usr_admin',
+        createdAt: '2026-09-01T08:00:00.000Z',
+        updatedAt: '2026-09-01T08:00:00.000Z',
+      },
+    ],
+    manualAttendanceSheetInstances: [],
+    manualAttendanceImportBatches: [],
     assessmentComponents: [
       { id: 'cmp_1', institutionId: 'inst_unn', classId: 'cls_cs301_a', name: 'Coursework', maxScore: 20, weightPercent: 30 },
       { id: 'cmp_2', institutionId: 'inst_unn', classId: 'cls_cs301_a', name: 'Final Exam', maxScore: 100, weightPercent: 70 },
@@ -1314,6 +1394,9 @@ export function createSeededStore(options: { includeSampleData?: boolean } = {})
       'studentNotes',
       'announcements',
       'attendanceSessions',
+      'manualAttendanceTemplates',
+      'manualAttendanceSheetInstances',
+      'manualAttendanceImportBatches',
       'assessmentComponents',
       'gradeScores',
       'researchProjects',
