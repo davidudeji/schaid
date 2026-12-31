@@ -3,7 +3,7 @@ import { Download, RefreshCw } from 'lucide-react';
 import { apiFetch, getStoredToken } from '../../lib/api';
 import type { DepartmentOption, ReportDataResponse } from './types';
 
-const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3001/api/v1';
+const API_BASE = import.meta.env.VITE_API_URL ?? '/api/v1';
 
 const REPORT_TYPES = [
   ['daily', 'Daily Attendance Report'],
