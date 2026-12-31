@@ -3,7 +3,6 @@ import {
   ArrowRight,
   BookOpen,
   CalendarDays,
-  Check,
   CircleCheck,
   FlaskConical,
   ShieldCheck,
@@ -23,7 +22,6 @@ export default function LandingPage() {
 
           <div className="brand-nav-links">
             <a className="brand-nav-link" href="#capabilities">Platform</a>
-            <a className="brand-nav-link" href="#architecture">Architecture</a>
           </div>
 
           <div className="brand-nav-actions">
@@ -142,50 +140,9 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="brand-navy-band" id="architecture" aria-labelledby="phases-heading">
-        <div className="brand-section" style={{ padding: 0 }}>
-          <div className="brand-section-head">
-            <span>Architecture</span>
-            <h2 id="phases-heading">Staged, verifiable delivery</h2>
-          </div>
-
-          <div className="brand-grid-3">
-            <article className="brand-navy-card">
-              <h3>Phase 1 · Foundation</h3>
-              <ul>
-                <li><Check size={14} /> Invitation-only accounts &amp; 12+ char passwords</li>
-                <li><Check size={14} /> Refresh token rotation &amp; reuse revocation</li>
-                <li><Check size={14} /> Append-only institutional audit log</li>
-              </ul>
-            </article>
-            <article className="brand-navy-card">
-              <h3>Phase 2 · Structure &amp; Calendar</h3>
-              <ul>
-                <li><Check size={14} /> Non-overlapping sessions &amp; semesters</li>
-                <li><Check size={14} /> Hard &amp; soft timetable conflict checks</li>
-                <li><Check size={14} /> Capacity-enforced class enrollment</li>
-              </ul>
-            </article>
-            <article className="brand-navy-card">
-              <h3>Phase 3–4 · Teaching &amp; Research</h3>
-              <ul>
-                <li><Check size={14} /> Server-timed quizzes &amp; 1-decimal half-up grades</li>
-                <li><Check size={14} /> Private research notes with conflict checks</li>
-                <li><Check size={14} /> APA, MLA, Chicago, Harvard &amp; IEEE citations</li>
-              </ul>
-            </article>
-          </div>
-        </div>
-      </section>
-
       <footer className="brand-footer">
         <div className="brand-footer-inner">
           <span>Schaid · School ERP &amp; Academic Management Platform</span>
-          <div className="brand-nav-links">
-            <Link className="brand-nav-link" to="/app/platform/institutions">Institutions</Link>
-            <Link className="brand-nav-link" to="/app/admin/users">Users &amp; RBAC</Link>
-            <Link className="brand-nav-link" to="/app/audit">Audit log</Link>
-          </div>
         </div>
       </footer>
     </div>
