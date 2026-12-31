@@ -201,16 +201,31 @@ test('Manual attendance: generate, review, submit and import into existing atten
         });
         const adminToken = adminLogin.data.accessToken;
         const lecturerToken = lecturerLogin.data.accessToken;
+        const manualMeta = await api('/attendance/manual/meta', { token: lecturerToken });
+        assert.equal(manualMeta.status, 200);
+        assert.ok(manualMeta.data.classes.some((item) => item.id === 'cls_cs301_a'));
         const templateCreate = await api('/attendance/manual/templates', {
             method: 'POST',
             token: adminToken,
-            body: JSON.stringify({ name: 'Lecture Register Test', title: 'LECTURE ATTENDANCE REGISTER', category: 'LECTURE', orientation: 'PORTRAIT' }),
+            body: JSON.stringify({
+                name: 'Lecture Register Test',
+                title: 'LECTURE ATTENDANCE REGISTER',
+                category: 'LECTURE',
+                orientation: 'PORTRAIT',
+                classIds: ['cls_cs301_a'],
+            }),
         });
         assert.equal(templateCreate.status, 201);
         const templateId = templateCreate.data.template.id;
         await api(`/attendance/manual/templates/${templateId}/preview`, { method: 'POST', token: adminToken, body: '{}' });
         const published = await api(`/attendance/manual/templates/${templateId}/publish`, { method: 'POST', token: adminToken, body: '{}' });
         assert.equal(published.status, 200);
+        const outOfScope = await api('/attendance/manual/sheets/generate', {
+            method: 'POST',
+            token: adminToken,
+            body: JSON.stringify({ templateId, classId: 'cls_phy101_a', attendanceDate: '2026-12-31', scenario: 'LECTURE' }),
+        });
+        assert.equal(outOfScope.status, 422);
         const generated = await api('/attendance/manual/sheets/generate', {
             method: 'POST',
             token: lecturerToken,
@@ -223,6 +238,8 @@ test('Manual attendance: generate, review, submit and import into existing atten
         });
         assert.equal(generated.status, 201);
         const sheet = generated.data.sheet;
+        const xlsx = await api(`/attendance/manual/sheets/${sheet.id}/download?format=xlsx`, { token: lecturerToken });
+        assert.equal(xlsx.status, 200);
         const uploaded = await api('/attendance/manual/imports', {
             method: 'POST',
             token: lecturerToken,

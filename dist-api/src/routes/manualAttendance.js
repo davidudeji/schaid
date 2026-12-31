@@ -4,6 +4,16 @@ import { z } from 'zod';
 import { ApiError, notFound } from '../errors.js';
 import { getRequestId, recordAudit, requireAnyPerm, requireAuthMiddleware, requirePerm, requireTenant, } from '../context.js';
 import { neutralizeCsvCell } from '../domain/security.js';
+import { createAttendanceWorkbook } from '../domain/attendanceWorkbook.js';
+function escapeHtml(value) {
+    return value.replace(/[&<>"']/g, (character) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+    })[character] ?? character);
+}
 export function createManualAttendanceRouter(store) {
     const router = Router();
     const requireAuth = requireAuthMiddleware(store);
@@ -25,7 +35,9 @@ export function createManualAttendanceRouter(store) {
     }
     router.get('/attendance/manual/meta', requireAuth, requireTenant, requireAnyPerm(['attendance.view', 'attendance.manage', 'teach.manage', 'teach.view_own']), (request, response) => {
         const institutionId = request.appAuth.institutionId;
-        const templates = store.manualAttendanceTemplates.filter((item) => item.institutionId === institutionId);
+        const templates = store.manualAttendanceTemplates
+            .filter((item) => item.institutionId === institutionId)
+            .filter((item) => canManage(request) || item.status === 'PUBLISHED');
         const classes = store.classes
             .filter((item) => item.institutionId === institutionId && canAccessClass(request, item.id))
             .map((item) => {
@@ -33,17 +45,28 @@ export function createManualAttendanceRouter(store) {
             const semester = store.semesters.find((semester) => semester.id === item.semesterId);
             return { ...item, courseCode: course?.code ?? '', courseTitle: course?.title ?? '', semesterName: semester?.name ?? '' };
         });
+        const courses = store.courses
+            .filter((item) => item.institutionId === institutionId && !item.archivedAt)
+            .map(({ id, code, title, departmentId }) => ({ id, code, title, departmentId: departmentId ?? null }));
         const sessions = store.sessions.filter((item) => item.institutionId === institutionId);
         const semesters = store.semesters.filter((item) => item.institutionId === institutionId);
-        response.json({ templates, classes, sessions, semesters });
+        response.json({ templates, classes, courses, sessions, semesters });
     });
-    router.get('/attendance/manual/templates', requireAuth, requireTenant, (request, response) => {
+    router.get('/attendance/manual/templates', requireAuth, requireTenant, requireAnyPerm(['attendance.view', 'attendance.manage', 'academic.manage', 'teach.manage', 'teach.view_own']), (request, response) => {
         const institutionId = request.appAuth.institutionId;
         response.json({
             items: store.manualAttendanceTemplates
                 .filter((item) => item.institutionId === institutionId)
+                .filter((item) => canManage(request) || item.status === 'PUBLISHED')
                 .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
         });
+    });
+    router.get('/attendance/manual/templates/:templateId', requireAuth, requireTenant, (request, response) => {
+        const institutionId = request.appAuth.institutionId;
+        const template = store.manualAttendanceTemplates.find((item) => item.id === request.params.templateId && item.institutionId === institutionId);
+        if (!template || (!canManage(request) && template.status !== 'PUBLISHED'))
+            throw notFound(getRequestId(request));
+        response.json({ template });
     });
     router.post('/attendance/manual/templates', requireAuth, requireTenant, requireAnyPerm(['attendance.manage', 'academic.manage']), (request, response, next) => {
         try {
@@ -54,12 +77,24 @@ export function createManualAttendanceRouter(store) {
                 category: z.enum(['LECTURE', 'DAILY', 'EXAMINATION', 'EVENT']).default('LECTURE'),
                 title: z.string().trim().min(2).max(160),
                 orientation: z.enum(['PORTRAIT', 'LANDSCAPE']).default('PORTRAIT'),
+                classIds: z.array(z.string().min(1)).max(100).default([]),
             }).parse(request.body);
+            const classes = store.classes.filter((item) => item.institutionId === institutionId &&
+                input.classIds.includes(item.id) &&
+                canAccessClass(request, item.id));
+            if (classes.length !== input.classIds.length) {
+                throw new ApiError(422, 'INVALID_TEMPLATE_SCOPE', 'One or more selected classes are unavailable or outside your scope.');
+            }
             const now = new Date().toISOString();
             const template = {
                 id: `mat_${randomUUID().slice(0, 8)}`,
                 institutionId,
-                ...input,
+                name: input.name,
+                description: input.description,
+                category: input.category,
+                title: input.title,
+                orientation: input.orientation,
+                scopeConfig: { classIds: input.classIds },
                 status: 'DRAFT',
                 version: 1,
                 createdById: request.appAuth.userId,
@@ -96,8 +131,18 @@ export function createManualAttendanceRouter(store) {
                 category: z.enum(['LECTURE', 'DAILY', 'EXAMINATION', 'EVENT']).optional(),
                 title: z.string().trim().min(2).max(160).optional(),
                 orientation: z.enum(['PORTRAIT', 'LANDSCAPE']).optional(),
+                classIds: z.array(z.string().min(1)).max(100).optional(),
             }).parse(request.body);
-            Object.assign(template, input, { updatedAt: new Date().toISOString() });
+            if (input.classIds) {
+                const validClasses = store.classes.filter((item) => item.institutionId === institutionId &&
+                    input.classIds.includes(item.id) &&
+                    canAccessClass(request, item.id));
+                if (validClasses.length !== input.classIds.length) {
+                    throw new ApiError(422, 'INVALID_TEMPLATE_SCOPE', 'One or more selected classes are unavailable or outside your scope.');
+                }
+            }
+            const { classIds, ...templateFields } = input;
+            Object.assign(template, templateFields, classIds ? { scopeConfig: { classIds } } : {}, { updatedAt: new Date().toISOString() });
             response.json({ template });
         }
         catch (error) {
@@ -243,6 +288,10 @@ export function createManualAttendanceRouter(store) {
                 throw notFound(getRequestId(request));
             if (!canAccessClass(request, input.classId))
                 throw new ApiError(403, 'OUT_OF_ATTENDANCE_SCOPE', 'You cannot generate sheets for this class.');
+            const scopedClassIds = template.scopeConfig?.classIds;
+            if (Array.isArray(scopedClassIds) && scopedClassIds.length > 0 && !scopedClassIds.includes(input.classId)) {
+                throw new ApiError(422, 'TEMPLATE_SCOPE_MISMATCH', 'The selected class or group is not included in this template.');
+            }
             const cls = store.classes.find((item) => item.id === input.classId && item.institutionId === institutionId);
             if (!cls)
                 throw notFound(getRequestId(request));
@@ -350,7 +399,7 @@ export function createManualAttendanceRouter(store) {
         }
         response.json({ sheet });
     });
-    router.get('/attendance/manual/sheets/:sheetInstanceId/download', requireAuth, requireTenant, (request, response) => {
+    router.get('/attendance/manual/sheets/:sheetInstanceId/download', requireAuth, requireTenant, (request, response, next) => {
         const institutionId = request.appAuth.institutionId;
         const sheet = store.manualAttendanceSheetInstances.find((item) => item.id === request.params.sheetInstanceId && item.institutionId === institutionId);
         if (!sheet)
@@ -359,6 +408,10 @@ export function createManualAttendanceRouter(store) {
             throw new ApiError(403, 'FORBIDDEN', 'This sheet is outside your scope.');
         }
         const format = typeof request.query.format === 'string' ? request.query.format.toLowerCase() : 'pdf';
+        if (!['pdf', 'csv', 'xlsx'].includes(format)) {
+            response.status(400).json({ error: { code: 'INVALID_FORMAT', message: 'Supported formats are PDF, CSV and XLSX.' } });
+            return;
+        }
         recordAudit(store, {
             institutionId,
             actorId: request.appAuth.userId,
@@ -376,21 +429,34 @@ export function createManualAttendanceRouter(store) {
             neutralizeCsvCell(student.name),
             '',
         ]);
-        if (format === 'csv' || format === 'xlsx') {
+        if (format === 'xlsx') {
+            void createAttendanceWorkbook({
+                referenceCode: sheet.referenceCode,
+                attendanceSessionId: sheet.attendanceSessionId,
+                templateId: sheet.templateId,
+                templateVersion: sheet.templateVersion,
+                schemaVersion: '1.1',
+                generatedAt: sheet.generatedAt,
+                roster: sheet.rosterSnapshot,
+            }).then((workbook) => {
+                response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+                response.setHeader('Content-Disposition', `attachment; filename="${sheet.referenceCode}.xlsx"`);
+                response.status(200).send(workbook);
+            }).catch(next);
+            return;
+        }
+        if (format === 'csv') {
             const csv = [header, ...rows]
                 .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
                 .join('\n');
-            const mime = format === 'xlsx'
-                ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-                : 'text/csv; charset=utf-8';
-            response.setHeader('Content-Type', mime);
-            response.setHeader('Content-Disposition', `attachment; filename="${sheet.referenceCode}.${format === 'xlsx' ? 'xlsx' : 'csv'}"`);
+            response.setHeader('Content-Type', 'text/csv; charset=utf-8');
+            response.setHeader('Content-Disposition', `attachment; filename="${sheet.referenceCode}.csv"`);
             response.status(200).send(csv);
             return;
         }
-        const studentRows = sheet.rosterSnapshot.map((student, index) => `<tr><td>${index + 1}</td><td>${student.studentNumber}</td><td>${student.name}</td><td>□</td><td>□</td><td>□</td><td>□</td></tr>`).join('');
+        const studentRows = sheet.rosterSnapshot.map((student, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(student.studentNumber)}</td><td>${escapeHtml(student.name)}</td><td>□</td><td>□</td><td>□</td><td>□</td></tr>`).join('');
         response.setHeader('Content-Type', 'text/html; charset=utf-8');
-        response.status(200).send(`<!doctype html><html><head><title>${sheet.referenceCode}</title><style>@page{size:A4 portrait;margin:12mm}body{font-family:Arial;color:#111}h1{text-align:center;font-size:18px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #111;padding:7px;font-size:11px}.ref{font-family:monospace}</style></head><body><h1>ATTENDANCE REGISTER</h1><p>Sheet reference: <b class="ref">${sheet.referenceCode}</b></p><p>Session: ${sheet.attendanceSessionId}</p><p>Mark exactly one box per student with a dark pen.</p><table><thead><tr><th>No.</th><th>Student ID</th><th>Student name</th><th>Present</th><th>Absent</th><th>Late</th><th>Excused</th></tr></thead><tbody>${studentRows}</tbody></table></body></html>`);
+        response.status(200).send(`<!doctype html><html><head><title>${escapeHtml(sheet.referenceCode)}</title><style>@page{size:A4 portrait;margin:12mm}body{font-family:Arial;color:#111}h1{text-align:center;font-size:18px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #111;padding:7px;font-size:11px}.ref{font-family:monospace}</style></head><body><h1>ATTENDANCE REGISTER</h1><p>Sheet reference: <b class="ref">${escapeHtml(sheet.referenceCode)}</b></p><p>Session: ${escapeHtml(sheet.attendanceSessionId)}</p><p>Mark exactly one box per student with a dark pen.</p><table><thead><tr><th>No.</th><th>Student ID</th><th>Student name</th><th>Present</th><th>Absent</th><th>Late</th><th>Excused</th></tr></thead><tbody>${studentRows}</tbody></table></body></html>`);
     });
     router.post('/attendance/manual/imports', requireAuth, requireTenant, requireAnyPerm(['attendance.manage', 'teach.manage', 'teach.view_own']), (request, response, next) => {
         try {

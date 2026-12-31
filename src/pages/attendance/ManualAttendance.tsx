@@ -14,7 +14,7 @@ import {
   Upload,
   XCircle,
 } from 'lucide-react';
-import { apiFetch } from '../../lib/api';
+import { apiFetch, getStoredToken } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 
 type ManualTab = 'overview' | 'templates' | 'generate' | 'upload' | 'review' | 'history';
@@ -29,6 +29,7 @@ interface Template {
   version: number;
   title: string;
   orientation: 'PORTRAIT' | 'LANDSCAPE';
+  scopeConfig?: { classIds?: string[] };
   updatedAt: string;
 }
 
@@ -72,6 +73,7 @@ interface ImportBatch {
 interface MetaResponse {
   templates: Template[];
   classes: Array<{ id: string; courseCode: string; courseTitle: string; section: string; semesterName: string }>;
+  courses: Array<{ id: string; code: string; title: string; departmentId: string | null }>;
   sessions: Array<{ id: string; name: string }>;
   semesters: Array<{ id: string; name: string }>;
 }
@@ -79,6 +81,7 @@ interface MetaResponse {
 export default function ManualAttendance() {
   const { permissions, roleKeys } = useAuth();
   const canManage = permissions.includes('attendance.manage') || permissions.includes('academic.manage') || roleKeys.includes('school_admin');
+  const canManageAcademic = permissions.includes('academic.manage') || roleKeys.includes('school_admin');
   const canApprove = permissions.includes('attendance.approve') || roleKeys.includes('school_admin');
   const [tab, setTab] = useState<ManualTab>('overview');
   const [meta, setMeta] = useState<MetaResponse | null>(null);
@@ -90,7 +93,8 @@ export default function ManualAttendance() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const [templateForm, setTemplateForm] = useState({ name: '', title: 'LECTURE ATTENDANCE REGISTER', category: 'LECTURE', orientation: 'PORTRAIT' });
+  const [templateForm, setTemplateForm] = useState({ name: '', title: 'LECTURE ATTENDANCE REGISTER', category: 'LECTURE', orientation: 'PORTRAIT', classIds: [] as string[] });
+  const [classForm, setClassForm] = useState({ courseId: '', semesterId: '', section: '', capacity: '40' });
   const [sheetForm, setSheetForm] = useState({ templateId: '', classId: '', attendanceDate: new Date().toISOString().slice(0, 10) });
   const [generatedSheet, setGeneratedSheet] = useState<Sheet | null>(null);
   const [uploadForm, setUploadForm] = useState({ sheetInstanceId: '', fileName: '', mimeType: 'application/pdf', fileSize: 0, fileSha256: '' });
@@ -146,7 +150,7 @@ export default function ManualAttendance() {
         method: 'POST',
         body: JSON.stringify(templateForm),
       });
-      setTemplateForm({ name: '', title: 'LECTURE ATTENDANCE REGISTER', category: 'LECTURE', orientation: 'PORTRAIT' });
+      setTemplateForm({ name: '', title: 'LECTURE ATTENDANCE REGISTER', category: 'LECTURE', orientation: 'PORTRAIT', classIds: [] });
       setSuccess('Template draft created.');
       await load();
     } catch (err) {
@@ -163,6 +167,54 @@ export default function ManualAttendance() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Template action failed.');
+    }
+  }
+
+  async function createClassGroup(event: FormEvent) {
+      event.preventDefault();
+      setError('');
+      setSuccess('');
+      try {
+        await apiFetch('/admin/classes', {
+          method: 'POST',
+          body: JSON.stringify({
+            courseId: classForm.courseId,
+            semesterId: classForm.semesterId,
+            section: classForm.section,
+            capacity: Number(classForm.capacity),
+          }),
+        });
+        setClassForm({ courseId: '', semesterId: '', section: '', capacity: '40' });
+        setSuccess('Class/group created. It is now available for the template.');
+        await load();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to create the class/group.');
+      }
+  }
+
+  async function previewTemplate(template: Template) {
+      const previewWindow = window.open('', '_blank');
+      if (!previewWindow) {
+        setError('Allow pop-ups to preview and print the template.');
+        return;
+      }
+      setError('');
+      try {
+        const { preview } = await apiFetch<{
+          preview: { title: string; orientation: string; sampleRows: Array<{ rowNumber: number; studentNumber: string; name: string }> };
+        }>(`/attendance/manual/templates/${template.id}/preview`, { method: 'POST', body: '{}' });
+        const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+        })[char] ?? char);
+        const rows = preview.sampleRows.map((row) =>
+          `<tr><td>${row.rowNumber}</td><td>${escapeHtml(row.studentNumber)}</td><td>${escapeHtml(row.name)}</td><td>□</td><td>□</td><td>□</td><td>□</td></tr>`,
+        ).join('');
+        previewWindow.document.write(`<!doctype html><html><head><title>${escapeHtml(preview.title)}</title><style>@page{size:A4 ${preview.orientation.toLowerCase()};margin:12mm}body{font-family:Arial,sans-serif;color:#111}h1{text-align:center}p{color:#444}table{width:100%;border-collapse:collapse}th,td{border:1px solid #222;padding:8px;font-size:12px}th{text-align:left}.note{font-size:11px}</style></head><body><h1>${escapeHtml(preview.title)}</h1><p class="note">Template preview — sample data only. No class/group is required to preview. Select a class/group when generating a real attendance sheet.</p><table><thead><tr><th>No.</th><th>Student ID</th><th>Student name</th><th>Present</th><th>Absent</th><th>Late</th><th>Excused</th></tr></thead><tbody>${rows}</tbody></table><script>window.onload=()=>window.print()</script></body></html>`);
+        previewWindow.document.close();
+        await load();
+      } catch (err) {
+        previewWindow.close();
+        setError(err instanceof Error ? err.message : 'Unable to preview the template.');
     }
   }
 
@@ -184,27 +236,31 @@ export default function ManualAttendance() {
     }
   }
 
-  function csvForSheet(sheet: Sheet) {
-    const safeCell = (value: string) => /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-    const header = ['sheet_reference', 'attendance_session_id', 'student_id', 'student_name', 'status'];
-    const rows = sheet.rosterSnapshot.map((student) => [
-      safeCell(sheet.referenceCode),
-      safeCell(sheet.attendanceSessionId),
-      safeCell(student.studentNumber),
-      safeCell(student.name),
-      '',
-    ]);
-    return [header, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n');
-  }
-
-  function downloadText(sheet: Sheet, format: 'csv' | 'xlsx') {
-    const blob = new Blob([csvForSheet(sheet)], { type: format === 'csv' ? 'text/csv;charset=utf-8' : 'application/vnd.ms-excel;charset=utf-8' });
+  async function downloadSheetFormat(sheet: Sheet, format: 'csv' | 'xlsx') {
+    const token = getStoredToken();
+    const response = await fetch(`${import.meta.env.VITE_API_URL ?? '/api/v1'}/attendance/manual/sheets/${sheet.id}/download?format=${format}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw new Error(error?.error?.message ?? 'Unable to download the attendance sheet.');
+    }
+    const blob = await response.blob();
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `${sheet.referenceCode}.${format === 'xlsx' ? 'xls' : 'csv'}`;
+    anchor.download = `${sheet.referenceCode}.${format}`;
     anchor.click();
     URL.revokeObjectURL(url);
+  }
+
+  async function handleDownload(sheet: Sheet, format: 'csv' | 'xlsx') {
+    setError('');
+    try {
+      await downloadSheetFormat(sheet, format);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Unable to download ${format.toUpperCase()}.`);
+    }
   }
 
   function printSheet(sheet: Sheet) {
@@ -282,6 +338,11 @@ export default function ManualAttendance() {
   }
 
   const unresolvedCount = selectedBatch?.rows.filter((row) => !row.isExcluded && (!row.finalStatus || row.finalStatus === 'UNMARKED')).length ?? 0;
+  const selectedTemplate = templates.find((template) => template.id === sheetForm.templateId);
+  const templateClassIds = selectedTemplate?.scopeConfig?.classIds;
+  const generationClasses = meta?.classes.filter((classOption) =>
+    !templateClassIds?.length || templateClassIds.includes(classOption.id),
+  ) ?? [];
 
   return (
     <main className="foundation-page">
@@ -349,7 +410,7 @@ export default function ManualAttendance() {
       )}
 
       {tab === 'templates' && (
-        <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'minmax(260px, 360px) 1fr' }}>
+        <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'minmax(280px, 420px) 1fr' }}>
           {canManage && (
             <section className="foundation-panel" style={{ padding: 16 }}>
               <h2>Create template</h2>
@@ -366,8 +427,52 @@ export default function ManualAttendance() {
                   <option value="PORTRAIT">A4 portrait</option>
                   <option value="LANDSCAPE">A4 landscape</option>
                 </select>
+                <fieldset style={{ border: '1px solid var(--border-medium)', borderRadius: 8, padding: 10 }}>
+                  <legend className="foundation-muted">Applicable class / groups (optional)</legend>
+                  {meta?.classes.length ? (
+                    <div style={{ display: 'grid', gap: 7, maxHeight: 160, overflowY: 'auto' }}>
+                      {meta.classes.map((item) => (
+                        <label key={item.id} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                          <input
+                            type="checkbox"
+                            checked={templateForm.classIds.includes(item.id)}
+                            onChange={(event) => setTemplateForm((current) => ({
+                              ...current,
+                              classIds: event.target.checked
+                                ? [...current.classIds, item.id]
+                                : current.classIds.filter((classId) => classId !== item.id),
+                            }))}
+                          />
+                          <span>{item.courseCode} · {item.courseTitle} · Group {item.section}</span>
+                        </label>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="foundation-muted">No class/groups are currently assigned or available to you. You can still create and preview a reusable template.</p>
+                  )}
+                  <p className="foundation-muted" style={{ marginTop: 6 }}>Leave all unchecked to allow any class/group within your authorized scope. Preview does not require a group.</p>
+                </fieldset>
                 <button type="submit" className="foundation-primary"><Plus size={14} /> Create draft</button>
               </form>
+              {canManageAcademic && (
+                <details style={{ marginTop: 14 }}>
+                  <summary style={{ cursor: 'pointer' }}>Add a class / group</summary>
+                  <form onSubmit={createClassGroup} style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+                    <select className="foundation-input" value={classForm.courseId} onChange={(event) => setClassForm({ ...classForm, courseId: event.target.value })} required>
+                      <option value="">Select course</option>
+                      {meta?.courses.map((course) => <option key={course.id} value={course.id}>{course.code} · {course.title}</option>)}
+                    </select>
+                    <select className="foundation-input" value={classForm.semesterId} onChange={(event) => setClassForm({ ...classForm, semesterId: event.target.value })} required>
+                      <option value="">Select semester</option>
+                      {meta?.semesters.map((semester) => <option key={semester.id} value={semester.id}>{semester.name}</option>)}
+                    </select>
+                    <input className="foundation-input" value={classForm.section} onChange={(event) => setClassForm({ ...classForm, section: event.target.value })} placeholder="Group / section e.g. A" maxLength={12} required />
+                    <input className="foundation-input" type="number" min={1} max={1000} value={classForm.capacity} onChange={(event) => setClassForm({ ...classForm, capacity: event.target.value })} aria-label="Group capacity" required />
+                    <button type="submit" className="foundation-secondary" disabled={!meta?.courses.length || !meta.semesters.length}>Create class/group</button>
+                    {(!meta?.courses.length || !meta.semesters.length) && <p className="foundation-muted">Add an academic course and semester before creating a class/group.</p>}
+                  </form>
+                </details>
+              )}
             </section>
           )}
           <section className="foundation-panel" style={{ overflowX: 'auto' }}>
@@ -383,9 +488,9 @@ export default function ManualAttendance() {
                     <td><span className="foundation-status">{template.status}</span></td>
                     {canManage && (
                       <td style={{ display: 'flex', gap: 6 }}>
+                        <button type="button" className="foundation-secondary" onClick={() => void previewTemplate(template)}>Preview / Save PDF</button>
                         {template.status === 'DRAFT' && (
                           <>
-                            <button type="button" className="foundation-secondary" onClick={() => void setTemplateState(template.id, 'preview')}>Preview</button>
                             <button type="button" className="foundation-primary" onClick={() => void setTemplateState(template.id, 'publish')}>Publish</button>
                           </>
                         )}
@@ -405,14 +510,25 @@ export default function ManualAttendance() {
           <section className="foundation-panel" style={{ padding: 16 }}>
             <h2>Generate sheet</h2>
             <form onSubmit={generateSheet} style={{ display: 'grid', gap: 10, marginTop: 12 }}>
-              <select className="foundation-input" value={sheetForm.templateId} onChange={(event) => setSheetForm({ ...sheetForm, templateId: event.target.value })} required>
+              <select className="foundation-input" value={sheetForm.templateId} onChange={(event) => {
+                const nextTemplate = templates.find((template) => template.id === event.target.value);
+                const scope = nextTemplate?.scopeConfig?.classIds;
+                const eligibleClasses = meta?.classes.filter((item) => !scope?.length || scope.includes(item.id)) ?? [];
+                setSheetForm({ ...sheetForm, templateId: event.target.value, classId: eligibleClasses[0]?.id ?? '' });
+              }} required>
                 <option value="">Select template</option>
                 {templates.filter((template) => template.status === 'PUBLISHED').map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
               </select>
-              <select className="foundation-input" value={sheetForm.classId} onChange={(event) => setSheetForm({ ...sheetForm, classId: event.target.value })} required>
+              <select className="foundation-input" value={sheetForm.classId} onChange={(event) => setSheetForm({ ...sheetForm, classId: event.target.value })} required disabled={!generationClasses.length}>
                 <option value="">Select class / group</option>
-                {meta?.classes.map((item) => <option key={item.id} value={item.id}>{item.courseCode} · {item.courseTitle} · Section {item.section}</option>)}
+                {generationClasses.map((item) => <option key={item.id} value={item.id}>{item.courseCode} · {item.courseTitle} · Group {item.section}</option>)}
               </select>
+              {!generationClasses.length && (
+                <div className="auth-notice" role="status">
+                  No class/groups are available for this template in your scope. You can still preview the template from the Templates tab. An academic administrator can add a class/group there or assign an existing group to your account.
+                  {canManageAcademic && <button type="button" className="foundation-secondary" onClick={() => setTab('templates')}>Manage classes/groups</button>}
+                </div>
+              )}
               <label className="foundation-muted">Attendance date
                 <input className="foundation-input" type="date" value={sheetForm.attendanceDate} onChange={(event) => setSheetForm({ ...sheetForm, attendanceDate: event.target.value })} required />
               </label>
@@ -427,8 +543,8 @@ export default function ManualAttendance() {
                 <div className="auth-notice"><strong>{generatedSheet.referenceCode}</strong><div className="foundation-muted">{generatedSheet.rosterSnapshot.length} students</div></div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <button type="button" className="foundation-primary" onClick={() => printSheet(generatedSheet)}><Printer size={14} /> Print / PDF</button>
-                  <button type="button" className="foundation-secondary" onClick={() => downloadText(generatedSheet, 'csv')}><Download size={14} /> Download CSV</button>
-                  <button type="button" className="foundation-secondary" onClick={() => downloadText(generatedSheet, 'xlsx')}><Download size={14} /> Download XLS</button>
+                  <button type="button" className="foundation-secondary" onClick={() => void handleDownload(generatedSheet, 'csv')}><Download size={14} /> Download CSV</button>
+                  <button type="button" className="foundation-secondary" onClick={() => void handleDownload(generatedSheet, 'xlsx')}><Download size={14} /> Download XLSX</button>
                 </div>
                 <div style={{ overflowX: 'auto' }}>
                   <table className="foundation-table">
