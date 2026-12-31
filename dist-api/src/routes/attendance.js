@@ -642,7 +642,7 @@ export function createAttendanceRouter(store) {
         response.json({ deleted: true });
     });
     // ============================================================
-    // 3. SELF-SERVICE STATUS & GEOLOCATION CHECK-IN
+    // 3. SELF-SERVICE STUNNS & GEOLOCATION CHECK-IN
     // ============================================================
     router.get('/attendance/my-status', requireAuth, requireTenant, (request, response) => {
         const institutionId = request.appAuth.institutionId;
@@ -1581,7 +1581,7 @@ export function createAttendanceRouter(store) {
                 attendanceEventId: z.string().optional(),
                 attachmentRef: z.string().trim().max(300).optional(),
                 requestDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-                correctionType: z.enum(['CLOCK_IN', 'CLOCK_OUT', 'STATUS']),
+                correctionType: z.enum(['CLOCK_IN', 'CLOCK_OUT', 'STUNNS']),
                 originalValue: z.string().trim().max(80).default('—'),
                 requestedValue: z.string().trim().min(1).max(80),
                 reason: z.string().trim().min(3).max(500),

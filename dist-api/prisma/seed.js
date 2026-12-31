@@ -29,13 +29,13 @@ async function main() {
         }
     }
     await prisma.institution.upsert({
-        where: { shortCode: 'ATU' },
+        where: { shortCode: 'UNN' },
         update: {},
         create: {
-            name: 'Accra Technical University',
-            shortCode: 'ATU',
-            country: 'Ghana',
-            timeZone: 'Africa/Accra',
+            name: 'University of Nigeria Nsukka',
+            shortCode: 'UNN',
+            country: 'Nigeria',
+            timeZone: 'Africa/Lagos',
             status: 'ACTIVE',
         },
     });

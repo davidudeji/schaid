@@ -346,7 +346,7 @@ export function createAdminRouter(store: SchaidStore): Router {
         dayOfWeek: z.number().int().min(1).max(7),
         startTimeLocal: z.string().regex(/^\d{2}:\d{2}$/),
         endTimeLocal: z.string().regex(/^\d{2}:\d{2}$/),
-        timeZone: z.string().default('Africa/Accra'),
+        timeZone: z.string().default('Africa/Lagos'),
         confirmSoftConflicts: z.boolean().optional(),
         overrideReason: z.string().trim().min(3).optional(),
       }).parse(request.body);

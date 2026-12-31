@@ -46,7 +46,7 @@ export default function Expenses() {
       <div className="grid-4">
         <div className="stat-card">
           <div className="stat-card-top">
-            <div><div className="stat-label">Total Expenses</div><div className="stat-value">GHS {(total/1000).toFixed(1)}K</div></div>
+            <div><div className="stat-label">Total Expenses</div><div className="stat-value">NGN {(total/1000).toFixed(1)}K</div></div>
             <div className="stat-icon" style={{ background:'var(--rose-glow)' }}><TrendingDown size={20} style={{ color:'var(--rose-400)' }} /></div>
           </div>
         </div>
@@ -67,7 +67,7 @@ export default function Expenses() {
             <div>
               <div className="stat-label">Net Margin (6m)</div>
               <div className="stat-value" style={{ color: netMargin > 0 ? 'var(--emerald-400)' : 'var(--rose-400)' }}>
-                GHS {(netMargin/1000).toFixed(0)}K
+                NGN {(netMargin/1000).toFixed(0)}K
               </div>
             </div>
             <div className="stat-icon" style={{ background:'var(--sky-glow)' }}><TrendingDown size={20} style={{ color:'var(--sky-400)' }} /></div>
@@ -103,7 +103,7 @@ export default function Expenses() {
                 <div className="progress-bar" style={{ marginBottom: 6 }}>
                   <div className="progress-fill" style={{ width: `${pct}%`, background: color }} />
                 </div>
-                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>GHS {catTotal.toLocaleString()}</div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>NGN {catTotal.toLocaleString()}</div>
               </div>
             );
           })}
@@ -136,7 +136,7 @@ export default function Expenses() {
                       {exp.category}
                     </span>
                   </td>
-                  <td><strong>GHS {exp.amount.toLocaleString()}</strong></td>
+                  <td><strong>NGN {exp.amount.toLocaleString()}</strong></td>
                   <td>{new Date(exp.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</td>
                   <td>{exp.approvedBy}</td>
                   <td>

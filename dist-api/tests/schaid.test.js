@@ -34,13 +34,13 @@ test('API Acceptance: each demo role has a usable seeded login', async () => {
     const { server, api } = await startTestServer();
     const demoAccounts = [
         { email: 'super@schaid.org', role: 'super_admin' },
-        { email: 'admin@atu.edu', role: 'school_admin' },
-        { email: 'department.admin@atu.edu', role: 'department_admin' },
-        { email: 'lecturer@atu.edu', role: 'lecturer' },
-        { email: 'user@atu.edu', role: 'user' },
-        { email: 'student@atu.edu', role: 'student' },
-        { email: 'supervisor@atu.edu', role: 'research_supervisor' },
-        { email: 'researcher@atu.edu', role: 'researcher' },
+        { email: 'admin@unn.edu', role: 'school_admin' },
+        { email: 'department.admin@unn.edu', role: 'department_admin' },
+        { email: 'lecturer@unn.edu', role: 'lecturer' },
+        { email: 'user@unn.edu', role: 'user' },
+        { email: 'student@unn.edu', role: 'student' },
+        { email: 'supervisor@unn.edu', role: 'research_supervisor' },
+        { email: 'researcher@unn.edu', role: 'researcher' },
     ];
     try {
         for (const account of demoAccounts) {
@@ -49,7 +49,7 @@ test('API Acceptance: each demo role has a usable seeded login', async () => {
                 body: JSON.stringify({
                     email: account.email,
                     password: 'SchaidDemo2026!',
-                    institutionId: 'inst_atu',
+                    institutionId: 'inst_unn',
                 }),
             });
             assert.equal(login.status, 200, `${account.email} should sign in`);
@@ -63,11 +63,11 @@ test('API Acceptance: each demo role has a usable seeded login', async () => {
 test('API Acceptance: default user role can access self-service course and attendance routes', async () => {
     const { server, store, api } = await startTestServer();
     try {
-        const membership = store.memberships.find((item) => item.id === 'mem_student_atu');
+        const membership = store.memberships.find((item) => item.id === 'mem_student_unn');
         membership.roleKeys = ['user'];
         const login = await api('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email: 'student@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+            body: JSON.stringify({ email: 'student@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_unn' }),
         });
         const token = login.data.accessToken;
         const me = await api('/auth/me', { token });
@@ -144,17 +144,17 @@ test('Domain security: password strength and signed URL expiration', () => {
     assert.ok(validatePasswordStrength('short11char') !== null);
     assert.equal(validatePasswordStrength('ValidPassword2026!'), null);
     const now = 1_700_000_000_000;
-    const { expiresAt, signature } = signDownloadUrl('fil_1', 'inst_atu', 'secret', 300, now);
-    assert.equal(verifyDownloadUrl('fil_1', 'inst_atu', expiresAt, signature, 'secret', now + 60_000), true);
+    const { expiresAt, signature } = signDownloadUrl('fil_1', 'inst_unn', 'secret', 300, now);
+    assert.equal(verifyDownloadUrl('fil_1', 'inst_unn', expiresAt, signature, 'secret', now + 60_000), true);
     // AC-SYS-006: 6 minutes old (exceeds 5-min TTL) is rejected
-    assert.equal(verifyDownloadUrl('fil_1', 'inst_atu', expiresAt, signature, 'secret', now + 360_000), false);
+    assert.equal(verifyDownloadUrl('fil_1', 'inst_unn', expiresAt, signature, 'secret', now + 360_000), false);
 });
 test('API Acceptance: HR attendance aggregation and correction decisions', async () => {
     const { server, api } = await startTestServer();
     try {
         const login = await api('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email: 'admin@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+            body: JSON.stringify({ email: 'admin@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_unn' }),
         });
         assert.equal(login.status, 200);
         const token = login.data.accessToken;
@@ -164,7 +164,7 @@ test('API Acceptance: HR attendance aggregation and correction decisions', async
         assert.equal(new Set(daily.data.items.map((row) => row.membershipId)).size, 2);
         assert.equal(daily.data.items.find((row) => row.employeeId === 'EMP-001').status, 'PRESENT');
         assert.equal(daily.data.items.find((row) => row.employeeId === 'EMP-002').status, 'LATE');
-        const detail = await api('/hr/attendance/employees/mem_admin_atu?date=2026-12-26', { token });
+        const detail = await api('/hr/attendance/employees/mem_admin_unn?date=2026-12-26', { token });
         assert.equal(detail.status, 200);
         assert.equal(detail.data.events.length, 4);
         assert.equal(detail.data.summary.durationMinutes, 514);
@@ -194,9 +194,9 @@ test('API Acceptance: Personal tasks are tenant and owner scoped', async () => {
         const login = await api('/auth/login', {
             method: 'POST',
             body: JSON.stringify({
-                email: 'admin@atu.edu',
+                email: 'admin@unn.edu',
                 password: 'SchaidDemo2026!',
-                institutionId: 'inst_atu',
+                institutionId: 'inst_unn',
             }),
         });
         assert.equal(login.status, 200);
@@ -259,20 +259,20 @@ test('API Acceptance: Personal tasks are tenant and owner scoped', async () => {
 test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
     const { server, api } = await startTestServer();
     try {
-        // Login as ATU school admin
+        // Login as UNN school admin
         const loginAdmin = await api('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email: 'admin@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+            body: JSON.stringify({ email: 'admin@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_unn' }),
         });
         assert.equal(loginAdmin.status, 200);
         const adminToken = loginAdmin.data.accessToken;
         // AC-AUTH-010: Cannot deactivate last active School Administrator
-        const deact = await api('/memberships/mem_admin_atu/deactivate', { method: 'POST', token: adminToken });
+        const deact = await api('/memberships/mem_admin_unn/deactivate', { method: 'POST', token: adminToken });
         assert.equal(deact.status, 409);
         // AC-AUTH-005: Password reset is indistinguishable for existing vs absent emails
         const rst1 = await api('/auth/password-reset/request', {
             method: 'POST',
-            body: JSON.stringify({ email: 'admin@atu.edu' }),
+            body: JSON.stringify({ email: 'admin@unn.edu' }),
         });
         const rst2 = await api('/auth/password-reset/request', {
             method: 'POST',
@@ -285,7 +285,7 @@ test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
         const inv = await api('/invitations', {
             method: 'POST',
             token: adminToken,
-            body: JSON.stringify({ email: 'invited.staff@atu.edu', roleKeys: ['lecturer'] }),
+            body: JSON.stringify({ email: 'invited.staff@unn.edu', roleKeys: ['lecturer'] }),
         });
         assert.equal(inv.status, 201);
         const accept1 = await api('/invitations/accept', {
@@ -298,7 +298,7 @@ test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
             body: JSON.stringify({ token: inv.data.devInviteToken, name: 'Invited Staff', password: 'StrongPassword2026!' }),
         });
         assert.equal(accept2.status, 400);
-        // AC-TEN-001 & AC-AUTH-007: Switch to SBS and verify ATU class is 404
+        // AC-TEN-001 & AC-AUTH-007: Switch to SBS and verify UNN class is 404
         const sw = await api('/auth/switch-institution', {
             method: 'POST',
             token: adminToken,
@@ -318,7 +318,7 @@ test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
             token: adminToken,
             body: JSON.stringify({
                 classId: 'cls_phy101_a',
-                lecturerId: 'mem_lecturer_atu',
+                lecturerId: 'mem_lecturer_unn',
                 room: 'LT-202',
                 dayOfWeek: 1,
                 startTimeLocal: '11:00',
@@ -331,7 +331,7 @@ test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
             token: adminToken,
             body: JSON.stringify({
                 classId: 'cls_phy101_a',
-                lecturerId: 'mem_lecturer_atu',
+                lecturerId: 'mem_lecturer_unn',
                 room: 'LT-202',
                 dayOfWeek: 1,
                 startTimeLocal: '11:00',
@@ -343,7 +343,7 @@ test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
         // AC-LMS-001 & AC-AUTH-011: Student cannot see draft lesson or call admin endpoint
         const loginStudent = await api('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email: 'student@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+            body: JSON.stringify({ email: 'student@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_unn' }),
         });
         assert.equal(loginStudent.status, 200);
         const studentToken = loginStudent.data.accessToken;
@@ -379,13 +379,13 @@ test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
         const addMember = await api('/research/projects/proj_1/members', {
             method: 'POST',
             token: studentToken,
-            body: JSON.stringify({ membershipId: 'mem_lecturer_atu', role: 'CONTRIBUTOR' }),
+            body: JSON.stringify({ membershipId: 'mem_lecturer_unn', role: 'CONTRIBUTOR' }),
         });
         assert.equal(addMember.status, 201);
         // Course Module: Material Upload + Text Extraction + Study Progress + Discussions
         const lecturerLogin = await api('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email: 'lecturer@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+            body: JSON.stringify({ email: 'lecturer@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_unn' }),
         });
         assert.equal(lecturerLogin.status, 200);
         const lecturerToken = lecturerLogin.data.accessToken;
@@ -451,25 +451,25 @@ test('Text extraction layer: extracts TXT and literal PDF text cleanly', async (
     assert.match(pdf.text, /Course Syllabus Overview/);
 });
 test('Domain geolocation: Haversine distance, geofence matching, and accuracy guard', () => {
-    const samePoint = haversineDistanceMeters(5.6037, -0.1870, 5.6037, -0.1870);
+    const samePoint = haversineDistanceMeters(6.8429, 7.3733, 6.8429, 7.3733);
     assert.equal(samePoint, 0);
-    const nearby = haversineDistanceMeters(5.6037, -0.1870, 5.6042, -0.1865);
+    const nearby = haversineDistanceMeters(6.8429, 7.3733, 6.8435, 7.3740);
     assert.ok(nearby > 70 && nearby < 85, `expected ~78m, got ${nearby}`);
     const locations = [
         {
             id: 'loc_1',
-            institutionId: 'inst_atu',
+            institutionId: 'inst_unn',
             name: 'Main Campus',
             code: 'MAIN',
-            latitude: 5.6037,
-            longitude: -0.1870,
+            latitude: 6.8429,
+            longitude: 7.3733,
             radiusMeters: 150,
             isDefault: true,
             active: true,
         },
     ];
     const inside = verifyAgainstAdminLocations({
-        coords: { latitude: 5.6042, longitude: -0.1865, accuracyMeters: 20 },
+        coords: { latitude: 6.8435, longitude: 7.3740, accuracyMeters: 20 },
         locations,
     });
     assert.equal(inside.status, 'VERIFIED');
@@ -482,7 +482,7 @@ test('Domain geolocation: Haversine distance, geofence matching, and accuracy gu
     assert.equal(outside.status, 'UNVERIFIED');
     assert.equal(outside.withinGeofence, false);
     const poorAccuracy = verifyAgainstAdminLocations({
-        coords: { latitude: 5.6037, longitude: -0.1870, accuracyMeters: 300 },
+        coords: { latitude: 6.8429, longitude: 7.3733, accuracyMeters: 300 },
         locations,
         maxAccuracyMeters: 100,
         requireHighAccuracy: true,
@@ -500,18 +500,18 @@ test('API Acceptance: unified geolocation attendance for staff and students', as
     try {
         const adminLogin = await api('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email: 'admin@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+            body: JSON.stringify({ email: 'admin@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_unn' }),
         });
         assert.equal(adminLogin.status, 200);
         const adminToken = adminLogin.data.accessToken;
         const lecturerLogin = await api('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email: 'lecturer@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+            body: JSON.stringify({ email: 'lecturer@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_unn' }),
         });
         const lecturerToken = lecturerLogin.data.accessToken;
         const studentLogin = await api('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email: 'student@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+            body: JSON.stringify({ email: 'student@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_unn' }),
         });
         const studentToken = studentLogin.data.accessToken;
         // Admin creates a new geofence location
@@ -521,7 +521,7 @@ test('API Acceptance: unified geolocation attendance for staff and students', as
             body: JSON.stringify({
                 name: 'Engineering Block',
                 code: 'ENG',
-                address: 'South Wing, Accra',
+                address: 'South Wing, Nsukka',
                 latitude: 5.6050,
                 longitude: -0.1880,
                 radiusMeters: 100,
@@ -530,7 +530,7 @@ test('API Acceptance: unified geolocation attendance for staff and students', as
         });
         assert.equal(createLoc.status, 201);
         const engId = createLoc.data.location.id;
-        // Cross-tenant admin cannot modify ATU location
+        // Cross-tenant admin cannot modify UNN location
         const sbsSwitch = await api('/auth/switch-institution', {
             method: 'POST',
             token: adminToken,
@@ -586,8 +586,8 @@ test('API Acceptance: unified geolocation attendance for staff and students', as
             token: studentToken,
             body: JSON.stringify({
                 sessionId,
-                latitude: 5.6037,
-                longitude: -0.1870,
+                latitude: 6.8429,
+                longitude: 7.3733,
                 accuracyMeters: 12,
             }),
         });
@@ -639,7 +639,7 @@ test('API Acceptance: unified geolocation attendance for staff and students', as
                 subjectType: 'STUDENT',
                 sessionId: 'att_1',
                 requestDate: '2026-12-12',
-                correctionType: 'STATUS',
+                correctionType: 'STUNNS',
                 originalValue: 'PRESENT',
                 requestedValue: 'EXCUSED',
                 reason: 'Medical appointment note attached',
@@ -654,7 +654,7 @@ test('API Acceptance: unified geolocation attendance for staff and students', as
         assert.equal(approveExcuse.status, 200);
         const sessionsAfter = await api('/attendance/sessions', { token: adminToken });
         const att1 = sessionsAfter.data.items.find((s) => s.id === 'att_1');
-        assert.equal(att1.records.find((r) => r.studentId === 'mem_student_atu').status, 'EXCUSED');
+        assert.equal(att1.records.find((r) => r.studentId === 'mem_student_unn').status, 'EXCUSED');
         // CSV export returns text/csv header row
         const csv = await api(`/attendance/reports/export.csv?date=${today}&subjectType=all`, { token: adminToken });
         assert.equal(csv.status, 200);
@@ -675,7 +675,7 @@ test('API Acceptance: academic policy settings are admin-only, validated, tenant
     try {
         const login = await api('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email: 'admin@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+            body: JSON.stringify({ email: 'admin@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_unn' }),
         });
         const token = login.data.accessToken;
         const originalSbsPolicy = structuredClone(store.institutions.find((item) => item.id === 'inst_sbs').academicPolicy);
@@ -703,7 +703,7 @@ test('API Acceptance: academic policy settings are admin-only, validated, tenant
         });
         assert.equal(save.status, 200);
         assert.equal(save.data.policy.continuousAssessmentPercent, 40);
-        assert.equal(store.institutions.find((item) => item.id === 'inst_atu').academicPolicy.maxCredits, 21);
+        assert.equal(store.institutions.find((item) => item.id === 'inst_unn').academicPolicy.maxCredits, 21);
         assert.deepEqual(store.institutions.find((item) => item.id === 'inst_sbs').academicPolicy, originalSbsPolicy);
         assert.equal(store.auditEntries[0].action, 'ACADEMIC_POLICY_UPDATED');
         const invalid = await api('/institution/academic-settings', {
@@ -714,7 +714,7 @@ test('API Acceptance: academic policy settings are admin-only, validated, tenant
         assert.equal(invalid.status, 400);
         const studentLogin = await api('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email: 'student@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+            body: JSON.stringify({ email: 'student@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_unn' }),
         });
         const forbidden = await api('/institution/academic-settings', {
             method: 'PATCH',
@@ -735,15 +735,15 @@ test('API Acceptance: course registration enforces fee clearance, credit rules, 
     try {
         const adminLogin = await api('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email: 'admin@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+            body: JSON.stringify({ email: 'admin@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_unn' }),
         });
         const adminToken = adminLogin.data.accessToken;
         const studentLogin = await api('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email: 'student@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_atu' }),
+            body: JSON.stringify({ email: 'student@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_unn' }),
         });
         const studentToken = studentLogin.data.accessToken;
-        const policy = store.institutions.find((item) => item.id === 'inst_atu').academicPolicy;
+        const policy = store.institutions.find((item) => item.id === 'inst_unn').academicPolicy;
         const policyUpdate = await api('/institution/academic-settings', {
             method: 'PATCH',
             token: adminToken,
@@ -755,7 +755,7 @@ test('API Acceptance: course registration enforces fee clearance, credit rules, 
             }),
         });
         assert.equal(policyUpdate.status, 200);
-        const feeBlock = await api('/admin/student-fee-accounts/mem_student_atu', {
+        const feeBlock = await api('/admin/student-fee-accounts/mem_student_unn', {
             method: 'PATCH',
             token: adminToken,
             body: JSON.stringify({ sessionId: 'ses_2026', totalDue: 10000, amountPaid: 7000 }),
@@ -767,7 +767,7 @@ test('API Acceptance: course registration enforces fee clearance, credit rules, 
             body: JSON.stringify({ classIds: ['cls_phy101_a'] }),
         });
         assert.equal(deniedByFees.status, 403);
-        const feeUpdate = await api('/admin/student-fee-accounts/mem_student_atu', {
+        const feeUpdate = await api('/admin/student-fee-accounts/mem_student_unn', {
             method: 'PATCH',
             token: adminToken,
             body: JSON.stringify({ sessionId: 'ses_2026', totalDue: 7000, amountPaid: 7000 }),
@@ -792,7 +792,7 @@ test('API Acceptance: course registration enforces fee clearance, credit rules, 
         assert.equal(duplicate.status, 409);
         const otherTenantLogin = await api('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email: 'admin@atu.edu', password: 'SchaidDemo2026!', institutionId: 'inst_sbs' }),
+            body: JSON.stringify({ email: 'admin@unn.edu', password: 'SchaidDemo2026!', institutionId: 'inst_sbs' }),
         });
         const otherTenantPolicy = await api('/institution/academic-settings', { token: otherTenantLogin.data.accessToken });
         assert.equal(otherTenantPolicy.status, 200);
@@ -808,7 +808,7 @@ test('API Acceptance: course registration enforces fee clearance, credit rules, 
 test('API Acceptance: grade sheets lock on submission and release only after configured approvals', async () => {
     const { server, api } = await startTestServer();
     try {
-        const loginAs = async (email, institutionId = 'inst_atu') => {
+        const loginAs = async (email, institutionId = 'inst_unn') => {
             const login = await api('/auth/login', {
                 method: 'POST',
                 body: JSON.stringify({ email, password: 'SchaidDemo2026!', institutionId }),
@@ -816,9 +816,9 @@ test('API Acceptance: grade sheets lock on submission and release only after con
             assert.equal(login.status, 200);
             return login.data.accessToken;
         };
-        const adminToken = await loginAs('admin@atu.edu');
-        const lecturerToken = await loginAs('lecturer@atu.edu');
-        const studentToken = await loginAs('student@atu.edu');
+        const adminToken = await loginAs('admin@unn.edu');
+        const lecturerToken = await loginAs('lecturer@unn.edu');
+        const studentToken = await loginAs('student@unn.edu');
         const submit = await api('/teach/classes/cls_cs301_a/finalize-grades', {
             method: 'POST',
             token: lecturerToken,
@@ -832,7 +832,7 @@ test('API Acceptance: grade sheets lock on submission and release only after con
         const locked = await api('/teach/components/cmp_1/scores', {
             method: 'PUT',
             token: lecturerToken,
-            body: JSON.stringify({ studentId: 'mem_student_atu', numericScore: 15, status: 'DRAFT' }),
+            body: JSON.stringify({ studentId: 'mem_student_unn', numericScore: 15, status: 'DRAFT' }),
         });
         assert.equal(locked.status, 409);
         const hodApproved = await api('/admin/classes/cls_cs301_a/grades/hod-approve', {

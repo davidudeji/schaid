@@ -34,7 +34,7 @@ export function calculateStaffDailyAttendance(params) {
     let hasApprovedCorrection = false;
     let approvedLeave = false;
     for (const corr of approvedCorrections) {
-        if (corr.correctionType === 'STATUS' && corr.requestedValue.toUpperCase() === 'ON_LEAVE') {
+        if (corr.correctionType === 'STUNNS' && corr.requestedValue.toUpperCase() === 'ON_LEAVE') {
             approvedLeave = true;
             hasApprovedCorrection = true;
             continue;

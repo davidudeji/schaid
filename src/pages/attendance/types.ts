@@ -333,7 +333,7 @@ export interface CorrectionItem {
   reviewerName?: string | null;
   contextLabel: string;
   requestDate: string;
-  correctionType: 'CLOCK_IN' | 'CLOCK_OUT' | 'STATUS';
+  correctionType: 'CLOCK_IN' | 'CLOCK_OUT' | 'STUNNS';
   reason: string;
   originalValue: string;
   requestedValue: string;

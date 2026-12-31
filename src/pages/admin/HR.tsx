@@ -56,7 +56,7 @@ export default function HR() {
         </div>
         <div className="stat-card">
           <div className="stat-card-top">
-            <div><div className="stat-label">Monthly Payroll</div><div className="stat-value">GHS {(totalSalaries / 1000).toFixed(1)}K</div></div>
+            <div><div className="stat-label">Monthly Payroll</div><div className="stat-value">NGN {(totalSalaries / 1000).toFixed(1)}K</div></div>
             <div className="stat-icon" style={{ background: 'var(--violet-glow)' }}><DollarSign size={20} style={{ color: 'var(--violet-400)' }} /></div>
           </div>
         </div>
@@ -135,10 +135,10 @@ export default function HR() {
                   return (
                     <tr key={s.id}>
                       <td><strong>{s.name}</strong></td>
-                      <td>GHS {s.salary.toLocaleString()}</td>
-                      <td>GHS {bonus.toFixed(0)}</td>
-                      <td style={{ color: 'var(--rose-400)' }}>– GHS {tax.toFixed(0)}</td>
-                      <td><strong style={{ color: 'var(--emerald-400)' }}>GHS {net.toFixed(0)}</strong></td>
+                      <td>NGN {s.salary.toLocaleString()}</td>
+                      <td>NGN {bonus.toFixed(0)}</td>
+                      <td style={{ color: 'var(--rose-400)' }}>– NGN {tax.toFixed(0)}</td>
+                      <td><strong style={{ color: 'var(--emerald-400)' }}>NGN {net.toFixed(0)}</strong></td>
                       <td><span className="badge badge-emerald"><CheckCircle2 size={10} />Disbursed</span></td>
                     </tr>
                   );

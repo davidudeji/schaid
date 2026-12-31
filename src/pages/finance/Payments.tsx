@@ -36,7 +36,7 @@ export default function Payments() {
               <div className="stat-card-top">
                 <div>
                   <div className="stat-label" style={{ textTransform: 'capitalize' }}>{gw}</div>
-                  <div className="stat-value">GHS {gwTotal.toLocaleString()}</div>
+                  <div className="stat-value">NGN {gwTotal.toLocaleString()}</div>
                   <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{gwTx.length} transactions</div>
                 </div>
                 <div className="stat-icon" style={{ background: bg }}>
@@ -56,7 +56,7 @@ export default function Payments() {
           <div className="stat-card-top">
             <div>
               <div className="stat-label">Total Cleared</div>
-              <div className="stat-value">GHS {total.toLocaleString()}</div>
+              <div className="stat-value">NGN {total.toLocaleString()}</div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{successCount} successful transactions</div>
             </div>
             <div className="stat-icon" style={{ background:'var(--emerald-glow)' }}><CheckCircle2 size={20} style={{ color:'var(--emerald-400)' }} /></div>
@@ -106,7 +106,7 @@ export default function Payments() {
                         <div className="text-muted mt-1">{tx.matricNo}</div>
                       </div>
                     </td>
-                    <td><strong>GHS {tx.amount.toLocaleString()}</strong></td>
+                    <td><strong>NGN {tx.amount.toLocaleString()}</strong></td>
                     <td>
                       <span className="badge" style={{ background: gw.bg, color: gw.color, textTransform:'capitalize' }}>
                         {tx.gateway}

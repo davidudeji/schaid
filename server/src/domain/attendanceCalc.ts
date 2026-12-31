@@ -59,7 +59,7 @@ export interface CorrectionInput {
   id: string;
   attendanceEventId?: string;
   requestDate: string;
-  correctionType: 'CLOCK_IN' | 'CLOCK_OUT' | 'STATUS';
+  correctionType: 'CLOCK_IN' | 'CLOCK_OUT' | 'STUNNS';
   originalValue: string;
   requestedValue: string;
   status: 'PENDING' | 'INFO_REQUESTED' | 'APPROVED' | 'REJECTED';
@@ -170,7 +170,7 @@ export function calculateStaffDailyAttendance(params: {
   let approvedLeave = false;
 
   for (const corr of approvedCorrections) {
-    if (corr.correctionType === 'STATUS' && corr.requestedValue.toUpperCase() === 'ON_LEAVE') {
+    if (corr.correctionType === 'STUNNS' && corr.requestedValue.toUpperCase() === 'ON_LEAVE') {
       approvedLeave = true;
       hasApprovedCorrection = true;
       continue;

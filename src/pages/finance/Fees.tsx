@@ -29,19 +29,19 @@ export default function Fees() {
       <div className="grid-4">
         <div className="stat-card">
           <div className="stat-card-top">
-            <div><div className="stat-label">Total Invoiced</div><div className="stat-value">GHS {(total/1000).toFixed(1)}K</div></div>
+            <div><div className="stat-label">Total Invoiced</div><div className="stat-value">NGN {(total/1000).toFixed(1)}K</div></div>
             <div className="stat-icon" style={{ background:'var(--indigo-glow)' }}><Receipt size={20} style={{ color:'var(--indigo-400)' }} /></div>
           </div>
         </div>
         <div className="stat-card">
           <div className="stat-card-top">
-            <div><div className="stat-label">Collected</div><div className="stat-value">GHS {(collected/1000).toFixed(1)}K</div></div>
+            <div><div className="stat-label">Collected</div><div className="stat-value">NGN {(collected/1000).toFixed(1)}K</div></div>
             <div className="stat-icon" style={{ background:'var(--emerald-glow)' }}><CheckCircle2 size={20} style={{ color:'var(--emerald-400)' }} /></div>
           </div>
         </div>
         <div className="stat-card">
           <div className="stat-card-top">
-            <div><div className="stat-label">Outstanding</div><div className="stat-value">GHS {(outstanding/1000).toFixed(1)}K</div></div>
+            <div><div className="stat-label">Outstanding</div><div className="stat-value">NGN {(outstanding/1000).toFixed(1)}K</div></div>
             <div className="stat-icon" style={{ background:'var(--rose-glow)' }}><AlertTriangle size={20} style={{ color:'var(--rose-400)' }} /></div>
           </div>
         </div>
@@ -80,10 +80,10 @@ export default function Fees() {
                   <tr key={inv.id}>
                     <td><strong>{inv.studentName}</strong></td>
                     <td className="text-sm">{inv.matricNo}</td>
-                    <td>GHS {inv.totalAmount.toLocaleString()}</td>
-                    <td style={{ color: 'var(--emerald-400)' }}>GHS {inv.paidAmount.toLocaleString()}</td>
+                    <td>NGN {inv.totalAmount.toLocaleString()}</td>
+                    <td style={{ color: 'var(--emerald-400)' }}>NGN {inv.paidAmount.toLocaleString()}</td>
                     <td style={{ color: balance > 0 ? 'var(--rose-400)' : 'var(--text-muted)' }}>
-                      {balance > 0 ? `GHS ${balance.toLocaleString()}` : '—'}
+                      {balance > 0 ? `NGN ${balance.toLocaleString()}` : '—'}
                     </td>
                     <td>{new Date(inv.dueDate).toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' })}</td>
                     <td><span className={`badge ${sc.badge}`}>{sc.icon}{sc.label}</span></td>

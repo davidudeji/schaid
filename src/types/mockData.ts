@@ -143,7 +143,7 @@ export const expenses: Expense[] = [
 export const notifications: Notification[] = [
   { id:'n1', title:'Campus Closure Alert', message:'The campus will be closed on Friday 5th Sep due to maintenance. All lectures will be moved online.', channel:'sms', priority:'urgent', sentAt:'2026-09-03 10:00', recipients:4218, status:'sent' },
   { id:'n2', title:'Semester 1 Fee Reminder', message:'A reminder that tuition fees for Semester 1 are due by 31st October 2026.', channel:'email', priority:'standard', sentAt:'2026-09-01 09:00', recipients:4218, status:'sent' },
-  { id:'n3', title:'Overdue Fee Warning', message:'You have an outstanding balance of GHS 3,400. Please clear this immediately to avoid suspension.', channel:'push', priority:'individual', sentAt:'2026-09-02 14:00', recipients:47, status:'sent' },
+  { id:'n3', title:'Overdue Fee Warning', message:'You have an outstanding balance of NGN 3,400. Please clear this immediately to avoid suspension.', channel:'push', priority:'individual', sentAt:'2026-09-02 14:00', recipients:47, status:'sent' },
   { id:'n4', title:'Academic Calendar Update', message:'The new academic calendar for 2026/2027 has been published on the student portal.', channel:'email', priority:'standard', sentAt:'-', recipients:4218, status:'scheduled' },
 ];
 

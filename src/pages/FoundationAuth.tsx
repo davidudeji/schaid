@@ -12,13 +12,13 @@ import schaidLogo from '../assets/schaid.png';
 const demoPassword = 'SchaidDemo2026!';
 const demoAccounts = [
   { role: 'Platform administrator', email: 'super@schaid.org' },
-  { role: 'Institution administrator', email: 'admin@atu.edu' },
-  { role: 'Department administrator', email: 'department.admin@atu.edu' },
-  { role: 'Lecturer', email: 'lecturer@atu.edu' },
-  { role: 'Basic user', email: 'user@atu.edu' },
-  { role: 'Student', email: 'student@atu.edu' },
-  { role: 'Research supervisor', email: 'supervisor@atu.edu' },
-  { role: 'Researcher', email: 'researcher@atu.edu' },
+  { role: 'Institution administrator', email: 'admin@unn.edu' },
+  { role: 'Department administrator', email: 'department.admin@unn.edu' },
+  { role: 'Lecturer', email: 'lecturer@unn.edu' },
+  { role: 'Basic user', email: 'user@unn.edu' },
+  { role: 'Student', email: 'student@unn.edu' },
+  { role: 'Research supervisor', email: 'supervisor@unn.edu' },
+  { role: 'Researcher', email: 'researcher@unn.edu' },
 ];
 
 function Brand() {
@@ -56,7 +56,7 @@ function AuthLayout({ children, aside }: { children: React.ReactNode; aside?: Re
 export function Login() {
   const navigate = useNavigate();
   const { login } = useAuth();
-  const [email, setEmail] = useState('admin@atu.edu');
+  const [email, setEmail] = useState('admin@unn.edu');
   const [password, setPassword] = useState(demoPassword);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -160,11 +160,11 @@ export function ChooseInstitution() {
   const navigate = useNavigate();
   const { memberships, activeInstitutionId, switchInstitution } = useAuth();
   const fallbackList = [
-    { id: 'mem_1', institutionId: 'inst_atu', institution: { id: 'inst_atu', name: 'Accra Technical University', shortCode: 'ATU', country: 'Ghana', timeZone: 'Africa/Accra', status: 'ACTIVE' }, roleKeys: ['school_admin'] },
-    { id: 'mem_2', institutionId: 'inst_sbs', institution: { id: 'inst_sbs', name: 'Schaid Business School', shortCode: 'SBS', country: 'Ghana', timeZone: 'Africa/Accra', status: 'ACTIVE' }, roleKeys: ['school_admin'] },
+    { id: 'mem_1', institutionId: 'inst_unn', institution: { id: 'inst_unn', name: 'University of Nigeria Nsukka', shortCode: 'UNN', country: 'Nigeria', timeZone: 'Africa/Lagos', status: 'ACTIVE' }, roleKeys: ['school_admin'] },
+    { id: 'mem_2', institutionId: 'inst_sbs', institution: { id: 'inst_sbs', name: 'Schaid Business School', shortCode: 'SBS', country: 'Nigeria', timeZone: 'Africa/Lagos', status: 'ACTIVE' }, roleKeys: ['school_admin'] },
   ];
   const list = memberships.length > 0 ? memberships : fallbackList;
-  const [selected, setSelected] = useState(activeInstitutionId ?? list[0]?.institutionId ?? 'inst_atu');
+  const [selected, setSelected] = useState(activeInstitutionId ?? list[0]?.institutionId ?? 'inst_unn');
   const [error, setError] = useState('');
 
   const handleContinue = async () => {
@@ -360,7 +360,7 @@ export function Profile() {
   const { user, refreshMe, permissions } = useAuth();
   const [name, setName] = useState(user?.name ?? 'David Udeji');
   const [phone, setPhone] = useState(user?.phone ?? '');
-  const [timeZone, setTimeZone] = useState(user?.timeZone ?? 'Africa/Accra');
+  const [timeZone, setTimeZone] = useState(user?.timeZone ?? 'Africa/Lagos');
   const [saved, setSaved] = useState('');
   const [profileError, setProfileError] = useState('');
   const [academicPolicy, setAcademicPolicy] = useState<AcademicPolicy | null>(null);
@@ -446,7 +446,7 @@ export function Profile() {
         <section className="foundation-panel profile-card">
           <div className="profile-avatar">{initials}</div>
           <h2>{user?.name ?? 'David Udeji'}</h2>
-          <p>{user?.email ?? 'admin@atu.edu'}</p>
+          <p>{user?.email ?? 'admin@unn.edu'}</p>
           <span className="status-badge status-active">Active</span>
         </section>
         <form className="foundation-panel profile-form" onSubmit={submit}>
@@ -457,7 +457,7 @@ export function Profile() {
           <label><span>Phone</span><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+233 24 000 0000" /></label>
           <h2>Preferences</h2>
           <div className="profile-fields">
-            <label><span>Time zone</span><select value={timeZone} onChange={(e) => setTimeZone(e.target.value)}><option>Africa/Accra</option><option>UTC</option></select></label>
+            <label><span>Time zone</span><select value={timeZone} onChange={(e) => setTimeZone(e.target.value)}><option>Africa/Lagos</option><option>UTC</option></select></label>
             <label><span>Language</span><select defaultValue="en"><option value="en">English</option></select></label>
           </div>
           <button type="submit" className="foundation-primary">Save preferences</button>

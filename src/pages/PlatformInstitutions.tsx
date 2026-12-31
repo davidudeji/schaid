@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Building2, Plus, Search, MoreHorizontal } from 'lucide-react';
 
 const institutions = [
-  { id: '1', name: 'Accra Technical University', code: 'ATU', status: 'Active', members: 842, country: 'Ghana' },
-  { id: '2', name: 'Schaid Business School', code: 'SBS', status: 'Suspended', members: 126, country: 'Ghana' },
+  { id: '1', name: 'University of Nigeria Nsukka', code: 'UNN', status: 'Active', members: 842, country: 'Nigeria' },
+  { id: '2', name: 'Schaid Business School', code: 'SBS', status: 'Suspended', members: 126, country: 'Nigeria' },
   { id: '3', name: 'Lagos Institute of Technology', code: 'LIT', status: 'Pending', members: 0, country: 'Nigeria' },
 ];
 
@@ -34,8 +34,8 @@ export default function PlatformInstitutions() {
           <form className="foundation-modal" onSubmit={(event) => { event.preventDefault(); setModal(false); }} onMouseDown={(event) => event.stopPropagation()}>
             <header><div><p>Onboarding</p><h2>Create institution</h2></div><button type="button" onClick={() => setModal(false)}>Close</button></header>
             <label><span>Institution name</span><input required placeholder="Institution name" /></label>
-            <div className="modal-fields"><label><span>Short code</span><input required maxLength={12} placeholder="ATU" /></label><label><span>Country</span><input required placeholder="Ghana" /></label></div>
-            <label><span>Time zone</span><select><option>Africa/Accra</option><option>Africa/Lagos</option><option>UTC</option></select></label>
+            <div className="modal-fields"><label><span>Short code</span><input required maxLength={12} placeholder="UNN" /></label><label><span>Country</span><input required placeholder="Nigeria" /></label></div>
+            <label><span>Time zone</span><select><option>Africa/Lagos</option><option>UTC</option></select></label>
             <label><span>First School Administrator email</span><input type="email" required placeholder="admin@institution.edu" /></label>
             <footer><button type="button" className="foundation-secondary" onClick={() => setModal(false)}>Cancel</button><button type="submit" className="foundation-primary">Create &amp; send invitation</button></footer>
           </form>

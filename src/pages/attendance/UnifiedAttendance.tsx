@@ -116,7 +116,7 @@ export default function UnifiedAttendance({
     roleKeys.includes('student') && !roleKeys.includes('lecturer') && !roleKeys.includes('school_admin') ? 'STUDENT' : 'STAFF',
   );
   const [reqSessionId, setReqSessionId] = useState('');
-  const [reqType, setReqType] = useState<'CLOCK_IN' | 'CLOCK_OUT' | 'STATUS'>('CLOCK_IN');
+  const [reqType, setReqType] = useState<'CLOCK_IN' | 'CLOCK_OUT' | 'STUNNS'>('CLOCK_IN');
   const [reqDate, setReqDate] = useState(todayIso);
   const [reqOriginal, setReqOriginal] = useState('');
   const [reqValue, setReqValue] = useState(
@@ -318,7 +318,7 @@ export default function UnifiedAttendance({
           sessionId: reqSubjectType === 'STUDENT' && reqSessionId ? reqSessionId : undefined,
           attachmentRef: reqAttachment.trim() || undefined,
           requestDate: reqDate,
-          correctionType: reqSubjectType === 'STUDENT' ? 'STATUS' : reqType,
+          correctionType: reqSubjectType === 'STUDENT' ? 'STUNNS' : reqType,
           originalValue: reqOriginal.trim() || '—',
           requestedValue: (reqSubjectType === 'STUDENT' ? (reqValue || 'EXCUSED') : reqValue).trim(),
           reason: reqReason.trim(),
@@ -970,15 +970,15 @@ export default function UnifiedAttendance({
               <div className="modal-fields">
                 <label>
                   <span>Correction type</span>
-                  <select value={reqType} onChange={(e) => setReqType(e.target.value as 'CLOCK_IN' | 'CLOCK_OUT' | 'STATUS')}>
+                  <select value={reqType} onChange={(e) => setReqType(e.target.value as 'CLOCK_IN' | 'CLOCK_OUT' | 'STUNNS')}>
                     <option value="CLOCK_IN">Clock in time</option>
                     <option value="CLOCK_OUT">Clock out time</option>
-                    <option value="STATUS">Status (e.g. ON_LEAVE)</option>
+                    <option value="STUNNS">Status (e.g. ON_LEAVE)</option>
                   </select>
                 </label>
                 <label>
                   <span>Requested value</span>
-                  <input required value={reqValue} onChange={(e) => setReqValue(e.target.value)} placeholder={reqType === 'STATUS' ? 'ON_LEAVE' : '08:05'} />
+                  <input required value={reqValue} onChange={(e) => setReqValue(e.target.value)} placeholder={reqType === 'STUNNS' ? 'ON_LEAVE' : '08:05'} />
                 </label>
               </div>
             ) : (

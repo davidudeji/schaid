@@ -57,7 +57,7 @@ export default function StudentPortal() {
             <div>
               <div className="stat-label">Outstanding Balance</div>
               <div className="stat-value" style={{ color: student.balance > 0 ? 'var(--rose-400)' : 'var(--emerald-400)' }}>
-                {student.balance > 0 ? `GHS ${student.balance.toLocaleString()}` : 'Clear'}
+                {student.balance > 0 ? `NGN ${student.balance.toLocaleString()}` : 'Clear'}
               </div>
             </div>
             <div className="stat-icon" style={{ background: student.balance > 0 ? 'var(--rose-glow)' : 'var(--emerald-glow)' }}>
@@ -141,12 +141,12 @@ export default function StudentPortal() {
               {studentInvoice.items.map(item => (
                 <div key={item.description} style={{ flex: '1 1 160px', padding: '12px 14px', background: 'var(--bg-elevated)', borderRadius: 8 }}>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 }}>{item.description}</div>
-                  <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--text-primary)' }}>GHS {item.amount.toLocaleString()}</div>
+                  <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--text-primary)' }}>NGN {item.amount.toLocaleString()}</div>
                 </div>
               ))}
               <div style={{ flex: '1 1 160px', padding: '12px 14px', background: 'var(--emerald-glow)', borderRadius: 8, border: '1px solid rgba(16,185,129,0.2)' }}>
                 <div style={{ fontSize: 12, color: 'var(--emerald-400)', marginBottom: 4 }}>Total Paid</div>
-                <div style={{ fontWeight: 800, fontSize: 20, color: 'var(--emerald-400)' }}>GHS {studentInvoice.paidAmount.toLocaleString()}</div>
+                <div style={{ fontWeight: 800, fontSize: 20, color: 'var(--emerald-400)' }}>NGN {studentInvoice.paidAmount.toLocaleString()}</div>
               </div>
             </div>
           </div>

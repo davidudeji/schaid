@@ -46,7 +46,7 @@ export default function ParentPortal() {
             <div style={{ width: 1, background: 'var(--border)' }} />
             <div>
               <div style={{ fontSize: 28, fontWeight: 800, color: child.balance > 0 ? 'var(--rose-400)' : 'var(--emerald-400)', letterSpacing: -1 }}>
-                {child.balance > 0 ? `GHS ${child.balance.toLocaleString()}` : 'Clear'}
+                {child.balance > 0 ? `NGN ${child.balance.toLocaleString()}` : 'Clear'}
               </div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Balance</div>
             </div>
@@ -147,7 +147,7 @@ export default function ParentPortal() {
             <Clock size={24} style={{ color: 'var(--rose-400)', flexShrink: 0 }} />
             <div style={{ flex: 1 }}>
               <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>Outstanding Fee Balance</div>
-              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Due by {new Date(invoice.dueDate).toLocaleDateString('en-GB', { dateStyle:'long' })} · GHS {(invoice.totalAmount - invoice.paidAmount).toLocaleString()} remaining</div>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Due by {new Date(invoice.dueDate).toLocaleDateString('en-GB', { dateStyle:'long' })} · NGN {(invoice.totalAmount - invoice.paidAmount).toLocaleString()} remaining</div>
             </div>
             <button className="btn btn-primary" id="btn-pay-fees">
               <CreditCard size={15} /> Pay Now
