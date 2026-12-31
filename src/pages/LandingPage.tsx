@@ -19,7 +19,6 @@ export default function LandingPage() {
         <div className="brand-nav-inner">
           <Link to="/" className="brand-wordmark" aria-label="Schaid home">
             <img src={schaidLogo} alt="" className="schaid-logo-img" />
-            <span>Schaid</span>
           </Link>
 
           <div className="brand-nav-links">
@@ -60,7 +59,7 @@ export default function LandingPage() {
 
           <div className="brand-hero-preview" aria-label="Schaid platform preview">
             <div className="brand-preview-topbar">
-              <div className="brand-preview-brand"><img src={schaidLogo} alt="" /><strong>Schaid</strong></div>
+              <div className="brand-preview-brand"><img src={schaidLogo} alt="" /></div>
               <span>2026 / 2027</span>
             </div>
             <div className="brand-preview-content">

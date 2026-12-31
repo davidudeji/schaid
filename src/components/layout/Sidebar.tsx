@@ -265,11 +265,7 @@ export default function Sidebar({ onNavigate }: { onNavigate?: MouseEventHandler
     <>
       <aside className="sidebar">
         <div className="sidebar-logo">
-          <img src={schaidLogo} alt="" className="schaid-logo-img" />
-          <div className="sidebar-logo-text">
-            <strong>Schaid</strong>
-            <span>Academic workspace</span>
-          </div>
+          <img src={schaidLogo} alt="Schaid" className="schaid-logo-img" />
         </div>
 
         <nav className="sidebar-nav" aria-label="Primary navigation">
