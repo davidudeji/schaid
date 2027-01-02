@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Archive, ArrowRight, BookOpen, Filter, Plus, Search, X } from 'lucide-react';
 import { apiFetch, ApiClientError, getStoredToken } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 
 interface CourseItem {
   id: string;
@@ -20,12 +21,17 @@ interface CourseItem {
 }
 
 export default function Courses() {
+  const { permissions } = useAuth();
+  const canManageAcademic = permissions.includes('academic.manage');
   const [query, setQuery] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('ALL');
   const [levelFilter, setLevelFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [courseList, setCourseList] = useState<CourseItem[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
+  const [classModalOpen, setClassModalOpen] = useState(false);
+  const [semesters, setSemesters] = useState<Array<{ id: string; name: string; status: string }>>([]);
+  const [lecturers, setLecturers] = useState<Array<{ id: string; user: { name: string } | null }>>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -34,11 +40,15 @@ export default function Courses() {
       return;
     }
     let cancelled = false;
-    apiFetch<{ items: Array<{ id: string; code: string; title: string; credits: number; description?: string; gradeLevel?: string; courseType?: 'CORE' | 'ELECTIVE' | 'GENERAL'; prerequisiteCourseId?: string; archivedAt?: string }> }>('/admin/courses')
-      .then((res) => {
+    Promise.all([
+      apiFetch<{ items: Array<{ id: string; code: string; title: string; credits: number; description?: string; gradeLevel?: string; courseType?: 'CORE' | 'ELECTIVE' | 'GENERAL'; prerequisiteCourseId?: string; archivedAt?: string }> }>('/admin/courses'),
+      apiFetch<{ items: Array<{ id: string; name: string; status: string }> }>('/admin/semesters'),
+      apiFetch<{ items: Array<{ id: string; user: { name: string } | null }> }>('/admin/memberships?role=lecturer'),
+    ])
+      .then(([coursesRes, semestersRes, lecturersRes]) => {
         if (cancelled) return;
         setCourseList(
-          res.items.map((item) => ({
+          coursesRes.items.map((item) => ({
             id: item.id,
             code: item.code,
             title: item.title,
@@ -54,6 +64,8 @@ export default function Courses() {
             status: item.archivedAt ? 'archived' : 'active',
           })),
         );
+        setSemesters(semestersRes.items);
+        setLecturers(lecturersRes.items);
         setError('');
       })
       .catch((err) => {
@@ -138,6 +150,33 @@ export default function Courses() {
     }
   }
 
+  async function createClass(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const courseId = String(form.get('courseId') ?? '');
+    const semesterId = String(form.get('semesterId') ?? '');
+    const section = String(form.get('section') ?? '').trim();
+    const capacity = Number(form.get('capacity') ?? 40);
+    const lecturerId = String(form.get('lecturerId') ?? '');
+    if (!courseId || !semesterId || !section) return;
+    try {
+      const result = await apiFetch<{ classOffering: { id: string; courseId: string; semesterId: string; section: string; capacity: number } }>(
+        '/admin/classes',
+        { method: 'POST', body: JSON.stringify({ courseId, semesterId, section, capacity }) },
+      );
+      if (lecturerId) {
+        await apiFetch(`/admin/classes/${result.classOffering.id}/allocate`, {
+          method: 'POST',
+          body: JSON.stringify({ membershipId: lecturerId }),
+        });
+      }
+      setClassModalOpen(false);
+      setError('');
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Unable to create class.');
+    }
+  }
+
   return (
     <main className="foundation-page">
       <header className="foundation-header">
@@ -145,16 +184,32 @@ export default function Courses() {
           <p>Academic administration</p>
           <h1>Courses & curriculum</h1>
         </div>
-        <button
-          className="foundation-primary"
-          type="button"
-          onClick={() => {
-            setError('');
-            setModalOpen(true);
-          }}
-        >
-          <Plus size={15} /> Create course
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {canManageAcademic && (
+            <button
+              className="foundation-secondary"
+              type="button"
+              onClick={() => {
+                setError('');
+                setClassModalOpen(true);
+              }}
+            >
+              <Plus size={15} /> Create class
+            </button>
+          )}
+          {canManageAcademic && (
+            <button
+              className="foundation-primary"
+              type="button"
+              onClick={() => {
+                setError('');
+                setModalOpen(true);
+              }}
+            >
+              <Plus size={15} /> Create course
+            </button>
+          )}
+        </div>
       </header>
 
       {error && <div className="auth-notice" role="alert">{error}</div>}
@@ -257,6 +312,68 @@ export default function Courses() {
           </div>
         )}
       </section>
+
+      {classModalOpen && (
+        <div className="foundation-modal-backdrop" role="presentation" onMouseDown={() => setClassModalOpen(false)}>
+          <form className="foundation-modal" onSubmit={createClass} onMouseDown={(event) => event.stopPropagation()}>
+            <header>
+              <div>
+                <p>Class offering</p>
+                <h2>Create class</h2>
+              </div>
+              <button type="button" onClick={() => setClassModalOpen(false)} aria-label="Close">
+                <X size={18} />
+              </button>
+            </header>
+            {error && <div className="auth-notice" role="alert">{error}</div>}
+            <label>
+              <span>Course</span>
+              <select name="courseId" required defaultValue="">
+                <option value="" disabled>Select a course</option>
+                {courseList.filter((course) => course.status !== 'archived').map((course) => (
+                  <option key={course.id} value={course.id}>{course.code} · {course.title}</option>
+                ))}
+              </select>
+            </label>
+            <div className="modal-fields">
+              <label>
+                <span>Semester</span>
+                <select name="semesterId" required defaultValue="">
+                  <option value="" disabled>Select a semester</option>
+                  {semesters.map((semester) => (
+                    <option key={semester.id} value={semester.id}>{semester.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Section</span>
+                <input name="section" required maxLength={12} placeholder="A" defaultValue="A" />
+              </label>
+              <label>
+                <span>Capacity</span>
+                <input name="capacity" type="number" min="1" max="1000" defaultValue="40" required />
+              </label>
+              <label>
+                <span>Lecturer</span>
+                <select name="lecturerId" defaultValue="">
+                  <option value="">Allocate later</option>
+                  {lecturers.map((lecturer) => (
+                    <option key={lecturer.id} value={lecturer.id}>{lecturer.user?.name ?? lecturer.id}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <footer>
+              <button type="button" className="foundation-secondary" onClick={() => setClassModalOpen(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="foundation-primary">
+                Create class
+              </button>
+            </footer>
+          </form>
+        </div>
+      )}
 
       {modalOpen && (
         <div className="foundation-modal-backdrop" role="presentation" onMouseDown={() => setModalOpen(false)}>

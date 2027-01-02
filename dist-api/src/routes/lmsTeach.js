@@ -126,6 +126,23 @@ export function createLmsTeachRouter(store) {
             next(error);
         }
     });
+    router.delete('/lms/modules/:moduleId', requireAuth, requireTenant, requirePerm('lms.manage'), (request, response, next) => {
+        try {
+            const mod = store.modules.find((m) => m.id === request.params.moduleId && m.institutionId === request.appAuth.institutionId);
+            if (!mod)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, mod.classId, 'teach');
+            const lessonIds = new Set(store.lessons.filter((l) => l.moduleId === mod.id).map((l) => l.id));
+            store.lessons = store.lessons.filter((l) => l.moduleId !== mod.id);
+            store.lessonProgress = store.lessonProgress.filter((p) => !lessonIds.has(p.lessonId));
+            store.materials = store.materials.filter((m) => m.moduleId !== mod.id);
+            store.modules = store.modules.filter((m) => m.id !== mod.id);
+            response.status(204).send();
+        }
+        catch (error) {
+            next(error);
+        }
+    });
     // Learning Material Repository & Text Extraction for Read Aloud
     router.get('/lms/classes/:classId/materials', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
         try {
@@ -522,6 +539,23 @@ export function createLmsTeachRouter(store) {
             next(error);
         }
     });
+    router.delete('/lms/discussions/:id', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const discussion = store.discussions.find((item) => item.id === request.params.id && item.institutionId === request.appAuth.institutionId);
+            if (!discussion)
+                throw notFound(getRequestId(request));
+            const isManager = request.appAuth.permissions.includes('lms.manage');
+            if (!isManager && discussion.authorUserId !== request.appAuth.userId) {
+                throw notFound(getRequestId(request));
+            }
+            assertClassAccess(request, discussion.classId, 'learn');
+            store.discussions = store.discussions.filter((item) => item.id !== discussion.id);
+            response.status(204).send();
+        }
+        catch (error) {
+            next(error);
+        }
+    });
     router.post('/lms/modules/:moduleId/lessons', requireAuth, requireTenant, requirePerm('lms.manage'), (request, response, next) => {
         try {
             const mod = store.modules.find((m) => m.id === request.params.moduleId && m.institutionId === request.appAuth.institutionId);
@@ -583,7 +617,29 @@ export function createLmsTeachRouter(store) {
             const cls = assertClassAccess(request, String(request.params.classId), 'learn');
             const isLecturerOrAdmin = request.appAuth.permissions.includes('lms.manage') ||
                 request.appAuth.roleKeys.includes('school_admin');
-            const items = store.assignments.filter((a) => a.classId === cls.id && (isLecturerOrAdmin || a.status !== 'DRAFT'));
+            const membershipId = request.appAuth.membershipId;
+            const items = store.assignments
+                .filter((a) => a.classId === cls.id && (isLecturerOrAdmin || a.status !== 'DRAFT'))
+                .map((assignment) => {
+                const versions = store.submissions.filter((submission) => submission.assignmentId === assignment.id);
+                const mySubmission = membershipId
+                    ? versions
+                        .filter((submission) => submission.membershipId === membershipId)
+                        .sort((a, b) => b.version - a.version)[0]
+                    : undefined;
+                return {
+                    ...assignment,
+                    submissionCount: versions.length,
+                    mySubmission: mySubmission
+                        ? {
+                            version: mySubmission.version,
+                            submittedAt: mySubmission.submittedAt,
+                            fileName: mySubmission.fileName,
+                            textContent: mySubmission.textContent ?? '',
+                        }
+                        : undefined,
+                };
+            });
             response.json({ items });
         }
         catch (error) {
@@ -646,10 +702,19 @@ export function createLmsTeachRouter(store) {
                 throw notFound(getRequestId(request));
             assertClassAccess(request, assignment.classId, 'teach');
             const input = z.object({
+                title: z.string().trim().min(1).optional(),
+                instructions: z.string().trim().min(1).optional(),
+                maxScore: z.number().positive().optional(),
                 deadlineAt: z.string().min(10).optional(),
                 allowLateWork: z.boolean().optional(),
                 status: z.enum(['DRAFT', 'PUBLISHED', 'CLOSED']).optional(),
             }).parse(request.body);
+            if (input.title !== undefined)
+                assignment.title = input.title;
+            if (input.instructions !== undefined)
+                assignment.instructions = input.instructions;
+            if (input.maxScore !== undefined)
+                assignment.maxScore = input.maxScore;
             if (input.deadlineAt && input.deadlineAt !== assignment.deadlineAt) {
                 const oldDeadline = assignment.deadlineAt;
                 assignment.deadlineAt = input.deadlineAt;
@@ -685,6 +750,21 @@ export function createLmsTeachRouter(store) {
             if (input.status !== undefined)
                 assignment.status = input.status;
             response.json({ assignment });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.delete('/lms/assignments/:id', requireAuth, requireTenant, requirePerm('lms.manage'), (request, response, next) => {
+        try {
+            const assignment = store.assignments.find((a) => a.id === request.params.id && a.institutionId === request.appAuth.institutionId);
+            if (!assignment)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, assignment.classId, 'teach');
+            store.submissions = store.submissions.filter((submission) => submission.assignmentId !== assignment.id);
+            store.calendarEvents = store.calendarEvents.filter((event) => !(event.sourceType === 'ASSIGNMENT' && event.sourceId === assignment.id));
+            store.assignments = store.assignments.filter((item) => item.id !== assignment.id);
+            response.status(204).send();
         }
         catch (error) {
             next(error);
@@ -899,6 +979,42 @@ export function createLmsTeachRouter(store) {
             next(error);
         }
     });
+    router.patch('/lms/announcements/:id', requireAuth, requireTenant, requirePerm('lms.manage'), (request, response, next) => {
+        try {
+            const announcement = store.announcements.find((item) => item.id === request.params.id && item.institutionId === request.appAuth.institutionId);
+            if (!announcement)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, announcement.classId, 'teach');
+            const input = z.object({
+                title: z.string().trim().min(1).max(160).optional(),
+                body: z.string().trim().min(1).max(5000).optional(),
+                pinned: z.boolean().optional(),
+            }).parse(request.body);
+            if (input.title !== undefined)
+                announcement.title = input.title;
+            if (input.body !== undefined)
+                announcement.body = input.body;
+            if (input.pinned !== undefined)
+                announcement.pinned = input.pinned;
+            response.json({ announcement });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.delete('/lms/announcements/:id', requireAuth, requireTenant, requirePerm('lms.manage'), (request, response, next) => {
+        try {
+            const announcement = store.announcements.find((item) => item.id === request.params.id && item.institutionId === request.appAuth.institutionId);
+            if (!announcement)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, announcement.classId, 'teach');
+            store.announcements = store.announcements.filter((item) => item.id !== announcement.id);
+            response.status(204).send();
+        }
+        catch (error) {
+            next(error);
+        }
+    });
     // Private Student Notes (LMS-010, AC-LMS-012)
     router.get('/lms/classes/:classId/notes', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
         try {
@@ -939,6 +1055,42 @@ export function createLmsTeachRouter(store) {
             return;
         }
         response.json({ note });
+    });
+    router.patch('/lms/notes/:id', requireAuth, requireTenant, requirePerm('lms.learn'), (request, response, next) => {
+        try {
+            const note = store.studentNotes.find((item) => item.id === request.params.id &&
+                item.institutionId === request.appAuth.institutionId &&
+                item.ownerUserId === request.appAuth.userId);
+            if (!note)
+                throw notFound(getRequestId(request));
+            const input = z.object({
+                title: z.string().trim().min(1).optional(),
+                content: z.string().trim().min(1).optional(),
+            }).parse(request.body);
+            if (input.title !== undefined)
+                note.title = input.title;
+            if (input.content !== undefined)
+                note.content = input.content;
+            note.updatedAt = new Date().toISOString();
+            response.json({ note });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.delete('/lms/notes/:id', requireAuth, requireTenant, requirePerm('lms.learn'), (request, response, next) => {
+        try {
+            const note = store.studentNotes.find((item) => item.id === request.params.id &&
+                item.institutionId === request.appAuth.institutionId &&
+                item.ownerUserId === request.appAuth.userId);
+            if (!note)
+                throw notFound(getRequestId(request));
+            store.studentNotes = store.studentNotes.filter((item) => item.id !== note.id);
+            response.status(204).send();
+        }
+        catch (error) {
+            next(error);
+        }
     });
     // Teaching: Roster, Attendance, Gradebook, Statistics, CSV Export (TEACH-001..011, AC-TEACH-001..010)
     router.get('/teach/classes/:classId/roster', requireAuth, requireTenant, requirePerm('teach.manage'), (request, response, next) => {

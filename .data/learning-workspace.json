@@ -1,0 +1,285 @@
+{
+  "courses": [
+    {
+      "id": "crs_cs301",
+      "institutionId": "inst_unn",
+      "departmentId": "dept_cs",
+      "code": "CS-301",
+      "title": "Distributed Institutional Systems",
+      "credits": 3,
+      "level": 300,
+      "semester": "FIRST",
+      "courseType": "CORE",
+      "isActive": true,
+      "gradeLevel": "Level 300",
+      "description": "Design and implementation of multi-tenant academic architectures, data isolation patterns, and resilient distributed services."
+    },
+    {
+      "id": "crs_phy101",
+      "institutionId": "inst_unn",
+      "departmentId": "dept_phys",
+      "code": "PHY-101",
+      "title": "Mechanics & Thermodynamics",
+      "credits": 3,
+      "level": 100,
+      "semester": "FIRST",
+      "courseType": "CORE",
+      "isActive": true,
+      "gradeLevel": "Level 100",
+      "description": "Foundational Newtonian mechanics, conservation laws, heat transfer, and thermodynamic cycles."
+    }
+  ],
+  "classes": [
+    {
+      "id": "cls_cs301_a",
+      "institutionId": "inst_unn",
+      "courseId": "crs_cs301",
+      "semesterId": "sem_1",
+      "section": "A",
+      "capacity": 40,
+      "status": "RUNNING"
+    },
+    {
+      "id": "cls_phy101_a",
+      "institutionId": "inst_unn",
+      "courseId": "crs_phy101",
+      "semesterId": "sem_1",
+      "section": "A",
+      "capacity": 35,
+      "status": "RUNNING"
+    },
+    {
+      "id": "cls_8bd0f078",
+      "institutionId": "inst_unn",
+      "courseId": "crs_phy101",
+      "semesterId": "sem_1",
+      "section": "B",
+      "capacity": 30,
+      "status": "OPEN_FOR_ENROLLMENT"
+    }
+  ],
+  "allocations": [
+    {
+      "id": "alc_1",
+      "institutionId": "inst_unn",
+      "classId": "cls_cs301_a",
+      "membershipId": "mem_lecturer_unn"
+    },
+    {
+      "id": "alc_d33cbfd8",
+      "institutionId": "inst_unn",
+      "classId": "cls_8bd0f078",
+      "membershipId": "mem_lecturer_unn"
+    }
+  ],
+  "enrollments": [
+    {
+      "id": "enr_1",
+      "institutionId": "inst_unn",
+      "classId": "cls_cs301_a",
+      "membershipId": "mem_student_unn",
+      "status": "ENROLLED",
+      "enrolledAt": "2026-09-05T10:00:00.000Z"
+    }
+  ],
+  "semesters": [
+    {
+      "id": "sem_1",
+      "institutionId": "inst_unn",
+      "sessionId": "ses_2026",
+      "name": "Semester 1",
+      "startDate": "2026-09-01",
+      "endDate": "2027-01-31",
+      "status": "ACTIVE"
+    }
+  ],
+  "modules": [
+    {
+      "id": "mod_1",
+      "institutionId": "inst_unn",
+      "classId": "cls_cs301_a",
+      "title": "Module 1: Tenancy & Isolation",
+      "weekNumber": 1,
+      "topics": [
+        "Composite Keys",
+        "Row-Level Security",
+        "Audit Boundaries"
+      ],
+      "sortOrder": 1,
+      "status": "PUBLISHED"
+    },
+    {
+      "id": "mod_707bdfac",
+      "institutionId": "inst_unn",
+      "classId": "cls_8bd0f078",
+      "title": "First lecture",
+      "weekNumber": 1,
+      "topics": [
+        "Introduction"
+      ],
+      "sortOrder": 1,
+      "status": "PUBLISHED"
+    }
+  ],
+  "lessons": [
+    {
+      "id": "les_1",
+      "institutionId": "inst_unn",
+      "moduleId": "mod_1",
+      "title": "Composite Keys & Data Boundaries",
+      "body": "Every tenant row carries institution_id and composite parent references.",
+      "status": "PUBLISHED",
+      "sortOrder": 1
+    },
+    {
+      "id": "les_2",
+      "institutionId": "inst_unn",
+      "moduleId": "mod_1",
+      "title": "Draft: Advanced Replication",
+      "body": "Not yet ready for students.",
+      "status": "DRAFT",
+      "sortOrder": 2
+    }
+  ],
+  "lessonProgress": [],
+  "materials": [
+    {
+      "id": "mat_1",
+      "institutionId": "inst_unn",
+      "classId": "cls_cs301_a",
+      "moduleId": "mod_1",
+      "title": "Tenancy & Data Isolation Lecture Notes",
+      "fileName": "tenancy-isolation-notes.txt",
+      "mimeType": "text/plain",
+      "sizeBytes": 540,
+      "extractedText": "Multi-tenant school ERP systems isolate institutional records at every layer of the stack.\n\nFirst, every domain entity carries an institution identifier that is verified on the server from the active session rather than trusted from client input.\n\nSecond, cross-tenant resource lookups return a 404 Not Found response so unauthorized users cannot infer whether an identifier exists in another school.",
+      "wordCount": 58,
+      "uploadedById": "usr_lecturer",
+      "createdAt": "2026-09-06T09:00:00.000Z"
+    },
+    {
+      "id": "mat_7cc4841b",
+      "institutionId": "inst_unn",
+      "classId": "cls_cs301_a",
+      "moduleId": "mod_1",
+      "title": "Accessibility & Read Aloud Overview",
+      "fileName": "accessibility-overview.txt",
+      "mimeType": "text/plain",
+      "sizeBytes": 91,
+      "extractedText": "Web Speech API enables browser-native text to speech.\n\nStudents can adjust speed and pitch.",
+      "wordCount": 14,
+      "format": "txt",
+      "uploadedById": "usr_lecturer",
+      "createdAt": "2027-01-02T05:44:04.980Z"
+    }
+  ],
+  "materialProgress": [
+    {
+      "materialId": "mat_7cc4841b",
+      "membershipId": "mem_student_unn",
+      "completedAt": "2027-01-02T05:44:04.997Z"
+    }
+  ],
+  "cognitiveRoadmaps": [],
+  "discussions": [
+    {
+      "id": "disc_1",
+      "institutionId": "inst_unn",
+      "classId": "cls_cs301_a",
+      "moduleId": "mod_1",
+      "materialId": "mat_1",
+      "authorUserId": "usr_student",
+      "authorName": "Zara Ibrahim",
+      "authorRole": "student",
+      "title": "Why return 404 instead of 403 for cross-tenant lookups?",
+      "body": "In the lecture notes, it mentions returning 404 Not Found. Is that to prevent ID enumeration across institutions?",
+      "createdAt": "2026-09-07T14:20:00.000Z"
+    },
+    {
+      "id": "disc_396dde0a",
+      "institutionId": "inst_unn",
+      "classId": "cls_cs301_a",
+      "moduleId": "mod_1",
+      "authorUserId": "usr_student",
+      "authorName": "Zara Ibrahim",
+      "authorRole": "student",
+      "title": "Question on SpeechSynthesis voices",
+      "body": "Which voice works best on Chrome?",
+      "createdAt": "2027-01-02T05:44:05.004Z"
+    }
+  ],
+  "assignments": [
+    {
+      "id": "asg_1",
+      "institutionId": "inst_unn",
+      "classId": "cls_cs301_a",
+      "title": "Institutional Systems Essay",
+      "instructions": "Analyze tenant isolation strategies in 1,000 words.",
+      "maxScore": 20,
+      "deadlineAt": "2026-12-20T23:59:00.000Z",
+      "allowLateWork": true,
+      "status": "PUBLISHED"
+    }
+  ],
+  "submissions": [],
+  "quizzes": [
+    {
+      "id": "qz_1",
+      "institutionId": "inst_unn",
+      "classId": "cls_cs301_a",
+      "title": "Week 1 Tenancy Check",
+      "timeLimitMin": 15,
+      "maxAttempts": 2,
+      "opensAt": "2026-12-01T00:00:00.000Z",
+      "closesAt": "2027-01-30T23:59:00.000Z",
+      "status": "PUBLISHED",
+      "questions": [
+        {
+          "id": "q1",
+          "questionType": "single_choice",
+          "prompt": "Which HTTP status should a cross-tenant resource lookup return?",
+          "options": [
+            "200",
+            "404",
+            "500"
+          ],
+          "correctAnswers": [
+            "404"
+          ],
+          "points": 10
+        }
+      ]
+    }
+  ],
+  "quizAttempts": [
+    {
+      "id": "qat_74b596dc",
+      "institutionId": "inst_unn",
+      "quizId": "qz_1",
+      "membershipId": "mem_student_unn",
+      "startedAt": 1798868645797,
+      "expiresAt": 1798869545797,
+      "answers": {
+        "qn_1": [
+          "Linear"
+        ]
+      },
+      "status": "SCORED",
+      "score": 0,
+      "submittedAt": 1798868645811
+    }
+  ],
+  "studentNotes": [],
+  "announcements": [
+    {
+      "id": "ann_1",
+      "institutionId": "inst_unn",
+      "classId": "cls_cs301_a",
+      "authorId": "usr_lecturer",
+      "title": "Welcome to CS-301",
+      "body": "Please review Module 1 before Friday.",
+      "pinned": true,
+      "createdAt": "2026-09-05T08:00:00.000Z"
+    }
+  ]
+}

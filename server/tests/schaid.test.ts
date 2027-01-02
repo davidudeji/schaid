@@ -735,6 +735,131 @@ test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
   }
 });
 
+test('Learning Workspace: admin can create and allocate a class, then lecturer can manage it', async () => {
+  const { server, api } = await startTestServer();
+  try {
+    const adminLogin = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: 'admin@unn.edu',
+        password: 'SchaidDemo2026!',
+        institutionId: 'inst_unn',
+      }),
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminToken = adminLogin.data.accessToken as string;
+
+    const created = await api('/admin/classes', {
+      method: 'POST',
+      token: adminToken,
+      body: JSON.stringify({
+        courseId: 'crs_phy101',
+        semesterId: 'sem_1',
+        section: 'B',
+        capacity: 30,
+      }),
+    });
+    assert.equal(created.status, 201);
+    const classId = created.data.classOffering.id as string;
+
+    const allocated = await api(`/admin/classes/${classId}/allocate`, {
+      method: 'POST',
+      token: adminToken,
+      body: JSON.stringify({ membershipId: 'mem_lecturer_unn' }),
+    });
+    assert.equal(allocated.status, 201);
+
+    const lecturerLogin = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: 'lecturer@unn.edu',
+        password: 'SchaidDemo2026!',
+        institutionId: 'inst_unn',
+      }),
+    });
+    const lecturerToken = lecturerLogin.data.accessToken as string;
+    const lecturerClasses = await api('/admin/classes', { token: lecturerToken });
+    assert.equal(lecturerClasses.status, 200);
+    assert.ok((lecturerClasses.data.items as Array<{ id: string }>).some((item) => item.id === classId));
+
+    const module = await api(`/lms/classes/${classId}/modules`, {
+      method: 'POST',
+      token: lecturerToken,
+      body: JSON.stringify({ title: 'First lecture', weekNumber: 1, topics: ['Introduction'], status: 'PUBLISHED' }),
+    });
+    assert.equal(module.status, 201);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('Learning Workspace: private notes, quiz attempts, and assignment state remain owner scoped', async () => {
+  const { server, api } = await startTestServer();
+  try {
+    const studentLogin = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: 'student@unn.edu',
+        password: 'SchaidDemo2026!',
+        institutionId: 'inst_unn',
+      }),
+    });
+    assert.equal(studentLogin.status, 200);
+    const studentToken = studentLogin.data.accessToken as string;
+
+    const createdNote = await api('/lms/classes/cls_cs301_a/notes', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({ title: 'Review notes', content: 'Initial content' }),
+    });
+    assert.equal(createdNote.status, 201);
+    const noteId = createdNote.data.note.id as string;
+
+    const updatedNote = await api(`/lms/notes/${noteId}`, {
+      method: 'PATCH',
+      token: studentToken,
+      body: JSON.stringify({ title: 'Updated review', content: 'Updated content' }),
+    });
+    assert.equal(updatedNote.status, 200);
+    assert.equal(updatedNote.data.note.title, 'Updated review');
+
+    const deletedNote = await api(`/lms/notes/${noteId}`, {
+      method: 'DELETE',
+      token: studentToken,
+    });
+    assert.equal(deletedNote.status, 204);
+
+    const startedQuiz = await api('/lms/quizzes/qz_1/attempts', {
+      method: 'POST',
+      token: studentToken,
+    });
+    assert.ok(startedQuiz.status === 200 || startedQuiz.status === 201);
+    const attemptId = startedQuiz.data.attempt.id as string;
+
+    const savedAnswers = await api(`/lms/attempts/${attemptId}/answers`, {
+      method: 'PUT',
+      token: studentToken,
+      body: JSON.stringify({ answers: { qn_1: ['Linear'] } }),
+    });
+    assert.equal(savedAnswers.status, 200);
+
+    const submittedQuiz = await api(`/lms/attempts/${attemptId}/submit`, {
+      method: 'POST',
+      token: studentToken,
+    });
+    assert.equal(submittedQuiz.status, 200);
+    assert.equal(typeof submittedQuiz.data.attempt.score, 'number');
+
+    const assignments = await api('/lms/classes/cls_cs301_a/assignments', {
+      token: studentToken,
+    });
+    assert.equal(assignments.status, 200);
+    assert.ok(Array.isArray(assignments.data.items));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('Text extraction layer: extracts TXT and literal PDF text cleanly', async () => {
   const txt = await extractTextFromDocument({
     buffer: Buffer.from('Hello Schaid\r\n\r\nLine two.', 'utf8'),

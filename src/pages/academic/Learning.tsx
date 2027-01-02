@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import ReadAloudReader, { type ReaderMaterial } from '../../components/ReadAloudReader';
 import { apiFetch, ApiClientError, getStoredToken } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 
 interface SyllabusModule {
   id: string;
@@ -52,6 +53,7 @@ interface AssignmentItem {
 
 interface DiscussionItem {
   id: string;
+  authorUserId?: string;
   authorName: string;
   authorRole: string;
   title: string;
@@ -163,6 +165,8 @@ function fileToBase64(file: File): Promise<string> {
 
 export default function Learning() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { permissions, user } = useAuth();
+  const canManageLearning = permissions.includes('lms.manage');
   const requestedCourseCode = searchParams.get('course') ?? '';
   const [classes, setClasses] = useState<LearningClass[]>([]);
   const [selectedClassId, setSelectedClassId] = useState('');
@@ -182,6 +186,7 @@ export default function Learning() {
   const [recallAnswerVisible, setRecallAnswerVisible] = useState(false);
   const [roadmapModalOpen, setRoadmapModalOpen] = useState(false);
   const [activeQuiz, setActiveQuiz] = useState<QuizItem | null>(null);
+  const [activeQuizAttemptId, setActiveQuizAttemptId] = useState('');
   const [quizAnswers, setQuizAnswers] = useState<Record<string, string[]>>({});
   const [quizScore, setQuizScore] = useState<number | null>(null);
 
@@ -192,6 +197,7 @@ export default function Learning() {
   const [assignmentModalOpen, setAssignmentModalOpen] = useState(false);
   const [submitTarget, setSubmitTarget] = useState<AssignmentItem | null>(null);
   const [notice, setNotice] = useState('');
+  const [courseLoading, setCourseLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
@@ -237,7 +243,7 @@ export default function Learning() {
     setSelectedRoadmapId('');
     setDailyPlan(null);
     if (!selectedClassId || !getStoredToken()) return;
-
+    setCourseLoading(true);
     let cancelled = false;
     Promise.allSettled([
       apiFetch<{ items: Array<{ id: string; title: string; weekNumber?: number; topics?: string[]; status: 'PUBLISHED' | 'DRAFT' }> }>(`/lms/classes/${selectedClassId}/modules`),
@@ -279,6 +285,7 @@ export default function Learning() {
           ? failedRequest.reason.message
           : 'Unable to load course content.');
       }
+      setCourseLoading(false);
     });
     return () => {
       cancelled = true;
@@ -557,6 +564,17 @@ export default function Learning() {
     }
   }
 
+  async function deleteDiscussion(discussion: DiscussionItem) {
+    if (!window.confirm(`Delete discussion "${discussion.title}"?`)) return;
+    try {
+      await apiFetch(`/lms/discussions/${discussion.id}`, { method: 'DELETE' });
+      setDiscussions((list) => list.filter((item) => item.id !== discussion.id));
+      setNotice('Discussion deleted.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to delete discussion.');
+    }
+  }
+
   async function handleSaveNote(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -578,26 +596,74 @@ export default function Learning() {
     }
   }
 
+  async function editNote(note: NoteItem) {
+    const title = window.prompt('Edit note title', note.title)?.trim();
+    if (!title) return;
+    const content = window.prompt('Edit note content', note.content)?.trim();
+    if (!content) return;
+    try {
+      const result = await apiFetch<{ note: NoteItem }>(`/lms/notes/${note.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ title, content }),
+      });
+      setNotes((list) => list.map((item) => item.id === note.id ? result.note : item));
+      setNotice('Private note updated.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to update note.');
+    }
+  }
+
+  async function deleteNote(note: NoteItem) {
+    if (!window.confirm(`Delete private note "${note.title}"?`)) return;
+    try {
+      await apiFetch(`/lms/notes/${note.id}`, { method: 'DELETE' });
+      setNotes((list) => list.filter((item) => item.id !== note.id));
+      setNotice('Private note deleted.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to delete note.');
+    }
+  }
+
   async function startQuiz(quiz: QuizItem) {
     setQuizScore(null);
     setQuizAnswers({});
-    setActiveQuiz(quiz);
+    try {
+      const started = await apiFetch<{ attempt: { id: string } }>(`/lms/quizzes/${quiz.id}/attempts`, {
+        method: 'POST',
+      });
+      setActiveQuizAttemptId(started.attempt.id);
+      setActiveQuiz(quiz);
+      setNotice('');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to start quiz.');
+    }
+  }
+
+  async function saveQuizAnswers(nextAnswers: Record<string, string[]>) {
+    if (!activeQuizAttemptId) return;
+    try {
+      await apiFetch(`/lms/attempts/${activeQuizAttemptId}/answers`, {
+        method: 'PUT',
+        body: JSON.stringify({ answers: nextAnswers }),
+      });
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to save quiz answers.');
+    }
   }
 
   async function submitQuiz() {
     if (!activeQuiz) return;
     try {
-      const started = await apiFetch<{ attempt: { id: string } }>(`/lms/quizzes/${activeQuiz.id}/attempts`, {
-        method: 'POST',
-      });
-      await apiFetch(`/lms/attempts/${started.attempt.id}/answers`, {
+      if (!activeQuizAttemptId) throw new Error('No active quiz attempt');
+      await apiFetch(`/lms/attempts/${activeQuizAttemptId}/answers`, {
         method: 'PUT',
         body: JSON.stringify({ answers: quizAnswers }),
       });
-      const submitted = await apiFetch<{ attempt: { score: number } }>(`/lms/attempts/${started.attempt.id}/submit`, {
+      const submitted = await apiFetch<{ attempt: { score: number } }>(`/lms/attempts/${activeQuizAttemptId}/submit`, {
         method: 'POST',
       });
       setQuizScore(submitted.attempt.score);
+      setActiveQuizAttemptId('');
       setNotice(`Quiz submitted. Score: ${submitted.attempt.score}`);
     } catch (error) {
       setNotice(error instanceof ApiClientError ? error.message : 'Unable to submit quiz.');
@@ -667,20 +733,20 @@ export default function Learning() {
                 </option>
               ))}
             </select>
-            <button
+            {canManageLearning && <button
               className="foundation-secondary"
               type="button"
-              disabled={!selectedClass || modules.length === 0}
+              disabled={!selectedClass}
               onClick={() => {
                 setUploadModuleId(modules[0]?.id ?? '');
                 setUploadModalOpen(true);
               }}
             >
               <Upload size={15} /> Upload material
-            </button>
-            <button className="foundation-primary" type="button" disabled={!selectedClass} onClick={() => setModuleModalOpen(true)}>
+            </button>}
+            {canManageLearning && <button className="foundation-primary" type="button" disabled={!selectedClass} onClick={() => setModuleModalOpen(true)}>
               <Plus size={15} /> Add module
-            </button>
+            </button>}
           </div>
         </div>
       </header>
@@ -714,6 +780,10 @@ export default function Learning() {
             <X size={14} />
           </button>
         </div>
+      )}
+
+      {courseLoading && (
+        <div className="auth-notice" role="status">Loading course content…</div>
       )}
 
       {!selectedClass && (
@@ -794,7 +864,7 @@ export default function Learning() {
                       </div>
                     )}
                   </div>
-                  <button
+                  {canManageLearning && <button
                     type="button"
                     className="foundation-secondary"
                     onClick={() => {
@@ -803,7 +873,7 @@ export default function Learning() {
                     }}
                   >
                     <Upload size={14} /> Add material
-                  </button>
+                  </button>}
                 </div>
 
                 {modMaterials.length === 0 ? (
@@ -968,9 +1038,9 @@ export default function Learning() {
         <section className="foundation-panel" style={{ overflow: 'hidden' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px', borderBottom: '1px solid var(--border)' }}>
             <strong style={{ fontSize: 14 }}>Course Assignments</strong>
-            <button type="button" className="foundation-primary" disabled={!selectedClass} onClick={() => setAssignmentModalOpen(true)}>
+            {canManageLearning && <button type="button" className="foundation-primary" disabled={!selectedClass} onClick={() => setAssignmentModalOpen(true)}>
               <Plus size={14} /> Create assignment
-            </button>
+            </button>}
           </div>
           <div className="institution-table-head" style={{ gridTemplateColumns: '2fr 1fr 90px 110px 140px' }}>
             <span>Assignment</span>
@@ -1018,7 +1088,13 @@ export default function Learning() {
                   <p style={{ margin: '0 0 4px', color: 'var(--text-muted)', fontSize: 12 }}>Assessment in progress</p>
                   <h2 style={{ margin: 0, fontSize: 18 }}>{activeQuiz.title}</h2>
                 </div>
-                <button type="button" className="foundation-secondary" onClick={() => { setActiveQuiz(null); setQuizScore(null); }}>Exit quiz</button>
+                <button type="button" className="foundation-secondary" onClick={() => {
+                  if (quizScore !== null || window.confirm('Exit this quiz attempt? Your saved answers will remain available to continue.')) {
+                    setActiveQuiz(null);
+                    setActiveQuizAttemptId('');
+                    setQuizScore(null);
+                  }
+                }}>Exit quiz</button>
               </div>
               {quizScore !== null ? (
                 <div style={{ border: '1px solid var(--status-success-bg)', background: 'var(--status-success-bg)', borderRadius: 12, padding: 20 }}>
@@ -1040,9 +1116,13 @@ export default function Learning() {
                           setQuizAnswers((answers) => {
                             const current = answers[question.id] ?? [];
                             if (question.questionType === 'multiple_choice') {
-                              return { ...answers, [question.id]: event.target.checked ? [...current, option] : current.filter((value) => value !== option) };
+                              const next = { ...answers, [question.id]: event.target.checked ? [...current, option] : current.filter((value) => value !== option) };
+                              void saveQuizAnswers(next);
+                              return next;
                             }
-                            return { ...answers, [question.id]: [option] };
+                            const next = { ...answers, [question.id]: [option] };
+                            void saveQuizAnswers(next);
+                            return next;
                           });
                         }}
                       />
@@ -1092,6 +1172,10 @@ export default function Learning() {
                   <small style={{ color: 'var(--text-muted)' }}>{new Date(note.updatedAt).toLocaleDateString()}</small>
                 </div>
                 <p style={{ margin: '8px 0 0', color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', fontSize: 13 }}>{note.content}</p>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
+                  <button type="button" className="foundation-secondary" onClick={() => editNote(note)}>Edit</button>
+                  <button type="button" className="foundation-secondary" onClick={() => deleteNote(note)}>Delete</button>
+                </div>
               </article>
             ))}
           </div>
@@ -1100,8 +1184,8 @@ export default function Learning() {
 
       {/* Tab 6: Announcements */}
       {tab === 'announcements' && (
-        <section style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 0.8fr) minmax(320px, 1.2fr)', gap: 16 }}>
-          <form className="foundation-panel" onSubmit={handlePostAnnouncement} style={{ padding: 16, display: 'grid', gap: 10, alignContent: 'start' }}>
+        <section style={{ display: 'grid', gridTemplateColumns: canManageLearning ? 'minmax(260px, 0.8fr) minmax(320px, 1.2fr)' : '1fr', gap: 16 }}>
+          {canManageLearning && <form className="foundation-panel" onSubmit={handlePostAnnouncement} style={{ padding: 16, display: 'grid', gap: 10, alignContent: 'start' }}>
             <h2 style={{ margin: 0, fontSize: 15 }}>Publish announcement</h2>
             <input name="title" required placeholder="Announcement title" style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 12px' }} />
             <textarea name="body" required placeholder="Write an update for the course..." style={{ minHeight: 120, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: 12, resize: 'vertical' }} />
@@ -1109,7 +1193,7 @@ export default function Learning() {
               <input name="pinned" type="checkbox" /> Pin to the top
             </label>
             <button type="submit" className="foundation-primary" disabled={!selectedClass}><Megaphone size={14} /> Publish</button>
-          </form>
+          </form>}
           <div className="foundation-panel" style={{ padding: 16, display: 'grid', gap: 10 }}>
             {announcements.length === 0
               ? <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>No announcements are available for this class yet.</p>
@@ -1175,6 +1259,11 @@ export default function Learning() {
                       <span className="badge badge-muted">{d.authorName} · {d.authorRole}</span>
                     </div>
                     <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>{d.body}</p>
+                    {(canManageLearning || d.authorUserId === user?.id) && (
+                      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                        <button type="button" className="foundation-secondary" onClick={() => deleteDiscussion(d)}>Delete</button>
+                      </div>
+                    )}
                   </article>
                 ))}
           </div>
@@ -1246,7 +1335,8 @@ export default function Learning() {
             </header>
             <label>
               <span>Target module</span>
-              <select name="moduleId" value={uploadModuleId} onChange={(e) => setUploadModuleId(e.target.value)}>
+              {modules.length === 0 && <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>Create a syllabus module before uploading material.</p>}
+              <select name="moduleId" value={uploadModuleId} onChange={(e) => setUploadModuleId(e.target.value)} disabled={modules.length === 0}>
                 {modules.map((m) => (
                   <option key={m.id} value={m.id}>Week {m.weekNumber}: {m.title}</option>
                 ))}
@@ -1267,7 +1357,7 @@ export default function Learning() {
             </label>
             <footer>
               <button type="button" className="foundation-secondary" onClick={() => setUploadModalOpen(false)}>Cancel</button>
-              <button type="submit" className="foundation-primary" disabled={uploading}>
+              <button type="submit" className="foundation-primary" disabled={uploading || modules.length === 0}>
                 <Upload size={14} /> {uploading ? 'Extracting text...' : 'Upload & extract text'}
               </button>
             </footer>

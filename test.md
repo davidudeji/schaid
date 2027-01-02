@@ -5,10 +5,10 @@
 Set the target module before starting the audit:
 
 ```yaml
-module_name: "learning workspace"
-module_slug: "<MODULE_SLUG>"
-module_route: "<MODULE_ROUTE>"
-primary_spec: "<MODULE_SPEC_PATH>"
+module_name: "attendance"
+module_slug: "attendance"
+module_route: "/app/attendance"
+primary_spec: "attendance.md and manual attendance.md"
 ```
 
 

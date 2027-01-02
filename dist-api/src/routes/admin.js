@@ -197,8 +197,22 @@ export function createAdminRouter(store) {
     // Classes & Enrollment (ADMIN-006..008, AC-ADMIN-004..006)
     router.get('/admin/classes', requireAuth, requireTenant, requirePerm('institution.read'), (request, response) => {
         const institutionId = request.appAuth.institutionId;
+        const isAdmin = request.appAuth.permissions.includes('academic.manage');
+        const isLearner = request.appAuth.permissions.includes('lms.learn');
         const items = store.classes
-            .filter((c) => c.institutionId === institutionId)
+            .filter((c) => {
+            if (c.institutionId !== institutionId)
+                return false;
+            if (isAdmin)
+                return true;
+            if (isLearner) {
+                return store.enrollments.some((enrollment) => enrollment.classId === c.id
+                    && enrollment.membershipId === request.appAuth.membershipId
+                    && enrollment.status === 'ENROLLED');
+            }
+            return store.allocations.some((allocation) => allocation.classId === c.id
+                && allocation.membershipId === request.appAuth.membershipId);
+        })
             .map((c) => ({
             ...c,
             course: store.courses.find((crs) => crs.id === c.courseId),
@@ -295,6 +309,57 @@ export function createAdminRouter(store) {
                 summary: { classId: cls.id, membershipId: student.id, status: 'ENROLLED' },
             });
             response.status(201).json({ enrollment });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.get('/admin/memberships', requireAuth, requireTenant, requirePerm('membership.read'), (request, response) => {
+        const institutionId = request.appAuth.institutionId;
+        const role = typeof request.query.role === 'string' ? request.query.role : '';
+        const items = store.memberships
+            .filter((membership) => membership.institutionId === institutionId
+            && membership.status === 'ACTIVE'
+            && (!role || membership.roleKeys.includes(role)))
+            .map((membership) => ({
+            id: membership.id,
+            status: membership.status,
+            roleKeys: membership.roleKeys,
+            user: store.users.find((user) => user.id === membership.userId) ?? null,
+        }));
+        response.json({ items });
+    });
+    router.post('/admin/classes/:id/allocate', requireAuth, requireTenant, requirePerm('academic.manage'), (request, response, next) => {
+        try {
+            const input = z.object({ membershipId: z.string().min(1) }).parse(request.body);
+            const institutionId = request.appAuth.institutionId;
+            const cls = store.classes.find((item) => item.id === request.params.id && item.institutionId === institutionId);
+            const lecturer = store.memberships.find((item) => item.id === input.membershipId
+                && item.institutionId === institutionId
+                && item.status === 'ACTIVE'
+                && item.roleKeys.includes('lecturer'));
+            if (!cls || !lecturer)
+                throw notFound(getRequestId(request));
+            if (store.allocations.some((item) => item.classId === cls.id && item.membershipId === lecturer.id)) {
+                throw new ApiError(409, 'DUPLICATE_ALLOCATION', 'Lecturer is already allocated to this class.');
+            }
+            const allocation = {
+                id: `alc_${randomUUID().slice(0, 8)}`,
+                institutionId,
+                classId: cls.id,
+                membershipId: lecturer.id,
+            };
+            store.allocations.push(allocation);
+            recordAudit(store, {
+                institutionId,
+                actorId: request.appAuth.userId,
+                action: 'MEMBERSHIP_CHANGED',
+                entityType: 'ClassAllocation',
+                entityId: allocation.id,
+                requestId: getRequestId(request),
+                summary: { classId: cls.id, membershipId: lecturer.id },
+            });
+            response.status(201).json({ allocation });
         }
         catch (error) {
             next(error);
