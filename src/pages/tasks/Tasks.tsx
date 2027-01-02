@@ -7,7 +7,8 @@ import { DndContext, PointerSensor, useDroppable, useSensor, useSensors, type Dr
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { addDays, format, isBefore, isToday, startOfDay } from 'date-fns';
-import { dateKey, loadState, makeId, saveState } from './taskStore';
+import { apiFetch } from '../../lib/api';
+import { dateKey, emptyState, makeId, mapApiTask, type ApiTask } from './taskStore';
 import type { Priority, Project, SystemView, Task, TaskState, ViewMode } from './types';
 import './tasks.css';
 
@@ -104,7 +105,8 @@ function BoardColumn({ id, name, tasks, projects, labels, onToggle, onOpen, onDe
 }
 
 export default function Tasks() {
-  const [state, setState] = useState<TaskState>(() => loadState());
+  const [state, setState] = useState<TaskState>(() => emptyState());
+  const [tasksLoading, setTasksLoading] = useState(true);
   const [systemView, setSystemView] = useState<SystemView>('filters');
   const [layout, setLayout] = useState<ViewMode>('board');
   const [selectedProject, setSelectedProject] = useState('tasks');
@@ -116,12 +118,26 @@ export default function Tasks() {
   const [detailTask, setDetailTask] = useState<Task | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('#tasks');
-  const [undoStack, setUndoStack] = useState<Task[][]>([]);
   const [notice, setNotice] = useState('');
   const [mobileSidebar, setMobileSidebar] = useState(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
-  useEffect(() => saveState(state), [state]);
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ items: ApiTask[] }>('/tasks')
+      .then(({ items }) => {
+        if (!active) return;
+        setState((current) => ({ ...current, tasks: items.map(mapApiTask) }));
+      })
+      .catch((error) => {
+        if (!active) return;
+        setNotice(error instanceof Error ? error.message : 'Could not load tasks.');
+      })
+      .finally(() => {
+        if (active) setTasksLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -135,8 +151,6 @@ export default function Tasks() {
     return () => window.removeEventListener('keydown', handleKey);
   });
 
-  function snapshot() { setUndoStack((stack) => [...stack, state.tasks].slice(-30)); }
-
   function openQuickAdd(projectId = selectedProject, sectionId?: string | null) {
     const fallbackSection = layout === 'board' && projectId !== 'inbox'
       ? state.sections.find((section) => section.projectId === projectId)?.id || null
@@ -147,56 +161,97 @@ export default function Tasks() {
   }
 
   function undo() {
-    setUndoStack((stack) => {
-      if (!stack.length) { setNotice('Nothing to undo'); return stack; }
-      const previous = stack[stack.length - 1];
-      setState((current) => ({ ...current, tasks: previous }));
-      setNotice('Last change undone');
-      return stack.slice(0, -1);
-    });
+    void apiFetch<{ items: ApiTask[] }>('/tasks')
+      .then(({ items }) => {
+        setState((current) => ({ ...current, tasks: items.map(mapApiTask) }));
+        setNotice('Synced the latest server tasks');
+      })
+      .catch((error) => {
+        setNotice(error instanceof Error ? error.message : 'Could not refresh tasks.');
+      });
   }
 
   function addTask(event: React.FormEvent) {
     event.preventDefault();
     const parsed = parseQuickAdd(quickTitle, state.projects, quickTarget.projectId);
     if (!parsed.title) return;
-    snapshot();
-    const projectId = parsed.projectId;
-    const task: Task = {
-      id: makeId('task'), projectId, sectionId: projectId === quickTarget.projectId ? quickTarget.sectionId : null, parentTaskId: null,
-      title: parsed.title, description: '', priority: parsed.priority, dueDate: parsed.dueDate,
-      deadline: null, durationMinutes: null, recurrenceRule: null, labelIds: [],
-      isCompleted: false, completedAt: null, order: state.tasks.length + 1,
-      createdAt: new Date().toISOString(), comments: [],
-    };
-    setState((current) => ({ ...current, tasks: [...current.tasks, task] }));
-    setQuickTitle(''); setQuickOpen(false); setNotice(`Added “${task.title}”`);
+    const status: ApiTask['status'] = quickTarget.sectionId === 'tasks-progress'
+      ? 'in_progress'
+      : quickTarget.sectionId === 'tasks-done'
+        ? 'done'
+        : 'todo';
+    void apiFetch<{ task: ApiTask }>('/tasks', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: parsed.title,
+        priority: parsed.priority,
+        dueDate: parsed.dueDate,
+        status,
+      }),
+    }).then(({ task }) => {
+      setState((current) => ({ ...current, tasks: [...current.tasks, mapApiTask(task)] }));
+      setQuickTitle('');
+      setQuickOpen(false);
+      setNotice(`Added “${task.title}”`);
+    }).catch((error) => {
+      setNotice(error instanceof Error ? error.message : 'Could not add task.');
+    });
   }
 
   function toggleTask(id: string) {
-    snapshot();
-    setState((current) => {
-      const target = current.tasks.find((task) => task.id === id);
-      if (!target) return current;
-      const isCompleted = !target.isCompleted;
-      return {
-        ...current,
-        tasks: current.tasks.map((task) => task.id === id ? { ...task, isCompleted, completedAt: isCompleted ? new Date().toISOString() : null } : task),
-      };
+    const target = state.tasks.find((task) => task.id === id);
+    if (!target) return;
+    const isCompleted = !target.isCompleted;
+    void apiFetch<{ task: ApiTask }>(`/tasks/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isCompleted }),
+    }).then(({ task }) => {
+      setState((current) => ({ ...current, tasks: current.tasks.map((item) => item.id === id ? mapApiTask(task) : item) }));
+      if (detailTask?.id === id) setDetailTask(mapApiTask(task));
+    }).catch((error) => {
+      setNotice(error instanceof Error ? error.message : 'Could not update task.');
     });
   }
 
   function updateTask(patch: Partial<Task>) {
     if (!detailTask) return;
-    snapshot();
-    setState((current) => ({ ...current, tasks: current.tasks.map((task) => task.id === detailTask.id ? { ...task, ...patch } : task) }));
-    setDetailTask((current) => current ? { ...current, ...patch } : current);
+    const status: ApiTask['status'] | undefined =
+      patch.sectionId === 'tasks-progress'
+        ? 'in_progress'
+        : patch.sectionId === 'tasks-done'
+          ? 'done'
+          : patch.sectionId === null
+            ? 'todo'
+            : undefined;
+    const apiPatch: Record<string, unknown> = {};
+    if (patch.title !== undefined) apiPatch.title = patch.title;
+    if (patch.description !== undefined) apiPatch.description = patch.description;
+    if (patch.priority !== undefined) apiPatch.priority = patch.priority;
+    if (patch.dueDate !== undefined) apiPatch.dueDate = patch.dueDate;
+    if (patch.isCompleted !== undefined) apiPatch.isCompleted = patch.isCompleted;
+    if (status !== undefined) apiPatch.status = status;
+    void apiFetch<{ task: ApiTask }>(`/tasks/${detailTask.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(apiPatch),
+    }).then(({ task }) => {
+      const mapped = mapApiTask(task);
+      setState((current) => ({ ...current, tasks: current.tasks.map((item) => item.id === detailTask.id ? mapped : item) }));
+      setDetailTask(mapped);
+    }).catch((error) => {
+      setNotice(error instanceof Error ? error.message : 'Could not update task.');
+    });
   }
 
   function deleteTask(id: string) {
-    snapshot();
-    setState((current) => ({ ...current, tasks: current.tasks.filter((task) => task.id !== id) }));
-    setDetailTask(null); setNotice('Task deleted');
+    void apiFetch<{ deleted: boolean }>(`/tasks/${id}`, { method: 'DELETE' })
+      .then(() => {
+        setState((current) => ({ ...current, tasks: current.tasks.filter((task) => task.id !== id) }));
+        setDetailTask(null);
+        setNotice('Task deleted');
+      })
+      .catch((error) => {
+        setNotice(error instanceof Error ? error.message : 'Could not delete task.');
+      });
   }
 
   function addComment(content: string) {
@@ -253,12 +308,16 @@ export default function Tasks() {
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
     if (!over) return;
-    snapshot();
     setState((current) => {
       const activeTask = current.tasks.find((task) => task.id === active.id);
       const overTask = current.tasks.find((task) => task.id === over.id);
       if (activeTask && (over.id === 'todo-unsectioned' || current.sections.some((section) => section.id === over.id))) {
-        return { ...current, tasks: current.tasks.map((task) => task.id === active.id ? { ...task, sectionId: over.id === 'todo-unsectioned' ? null : String(over.id) } : task) };
+        const sectionId = over.id === 'todo-unsectioned' ? null : String(over.id);
+        const status: ApiTask['status'] = sectionId === 'tasks-progress' ? 'in_progress' : sectionId === 'tasks-done' ? 'done' : 'todo';
+        void apiFetch<{ task: ApiTask }>(`/tasks/${active.id}`, { method: 'PATCH', body: JSON.stringify({ status }) })
+          .then(({ task }) => setState((latest) => ({ ...latest, tasks: latest.tasks.map((item) => item.id === active.id ? mapApiTask(task) : item) })))
+          .catch((error) => setNotice(error instanceof Error ? error.message : 'Could not move task.'));
+        return { ...current, tasks: current.tasks.map((task) => task.id === active.id ? { ...task, sectionId } : task) };
       }
       if (activeTask && overTask && activeTask.id !== overTask.id && activeTask.sectionId !== overTask.sectionId) {
         return { ...current, tasks: current.tasks.map((task) => task.id === active.id ? { ...task, sectionId: overTask.sectionId } : task) };
@@ -282,9 +341,9 @@ export default function Tasks() {
   const detailProject = detailTask ? state.projects.find((project) => project.id === detailTask.projectId) : undefined;
 
   return (
-    <main className="todo-workspace">
+    <main className="todo-workspace" aria-busy={tasksLoading}>
       <aside className={`todo-sidebar${mobileSidebar ? ' mobile-open' : ''}`}>
-        <div className="todo-account"><span>L</span><div><strong>Local workspace</strong><small>Saved in this browser</small></div></div>
+        <div className="todo-account"><span>S</span><div><strong>Server workspace</strong><small>Saved with your institution</small></div></div>
         <button className="todo-add" type="button" onClick={() => openQuickAdd()}><Plus size={16} /> Add task <kbd>Q</kbd></button>
         <nav className="todo-nav" aria-label="Task navigation">
           <button type="button" className={systemView === 'inbox' ? 'active' : ''} onClick={() => { setSystemView('inbox'); setSelectedProject('inbox'); setFilter(''); }}><Inbox size={16} /> Inbox <b>{state.tasks.filter((task) => task.projectId === 'inbox' && !task.isCompleted).length}</b></button>
@@ -307,7 +366,7 @@ export default function Tasks() {
           <div><p>Personal workspace</p><h1>{systemView === 'filters' ? state.projects.find((project) => project.id === selectedProject)?.name || 'Filters & labels' : systemView[0].toUpperCase() + systemView.slice(1)}</h1></div>
           <div className="todo-header-actions">
             <label className="todo-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search tasks" /></label>
-            <button type="button" className="todo-icon-btn" onClick={undo} disabled={!undoStack.length} aria-label="Undo"><Undo2 size={16} /></button>
+            <button type="button" className="todo-icon-btn" onClick={undo} aria-label="Refresh tasks"><Undo2 size={16} /></button>
             <button type="button" className="todo-icon-btn" onClick={() => openQuickAdd()} aria-label="Add task"><Plus size={17} /></button>
           </div>
         </header>

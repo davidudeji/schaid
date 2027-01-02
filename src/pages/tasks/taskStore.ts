@@ -1,4 +1,4 @@
-import type { TaskState } from './types';
+import type { Priority, Task, TaskState } from './types';
 
 export const STORAGE_KEY = 'schaid-todoist-v1';
 const LEGACY_SEEDED_TASK_IDS = new Set(['task-1', 'task-2', 'task-3', 'task-4', 'task-5', 'task-6']);
@@ -74,4 +74,44 @@ export function saveState(state: TaskState) {
 
 export function makeId(prefix: string) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export interface ApiTask {
+  id: string;
+  title: string;
+  description?: string;
+  priority?: Priority;
+  dueDate?: string;
+  isCompleted: boolean;
+  status: 'todo' | 'in_progress' | 'done' | 'unstaged';
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function mapApiTask(task: ApiTask): Task {
+  const sectionId = task.status === 'in_progress'
+    ? 'tasks-progress'
+    : task.status === 'done'
+      ? 'tasks-done'
+      : 'tasks-todo';
+  return {
+    id: task.id,
+    projectId: 'tasks',
+    sectionId,
+    parentTaskId: null,
+    title: task.title,
+    description: task.description ?? '',
+    priority: task.priority ?? 4,
+    dueDate: task.dueDate ?? null,
+    deadline: null,
+    durationMinutes: null,
+    recurrenceRule: null,
+    labelIds: [],
+    isCompleted: task.isCompleted,
+    completedAt: task.isCompleted ? task.updatedAt : null,
+    order: task.order,
+    createdAt: task.createdAt,
+    comments: [],
+  };
 }

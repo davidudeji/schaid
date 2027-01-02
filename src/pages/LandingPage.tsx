@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight, BookOpen, CalendarDays, FlaskConical, Layers3, LockKeyhole, UsersRound } from 'lucide-react';
+import { ArrowDown, ArrowRight, BarChart3, BookOpen, CalendarDays, FlaskConical, Layers3, LockKeyhole, ScanLine, UsersRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import schaidLogo from '../assets/schaid.png';
 import { trackContentCta } from '../lib/contentMarketing';
@@ -27,6 +27,33 @@ const workflows = [
   },
 ];
 
+const platformFeatures = [
+  {
+    icon: Layers3,
+    label: 'Institution',
+    title: 'Manage the institution with clarity',
+    description: 'Organize academic sessions, faculties, departments, programmes, courses and class allocations.',
+  },
+  {
+    icon: BookOpen,
+    label: 'Learning',
+    title: 'Bring teaching into one flow',
+    description: 'Connect courses, materials, assignments, assessments and learner progress in one workspace.',
+  },
+  {
+    icon: ScanLine,
+    label: 'Attendance',
+    title: 'Know what is happening',
+    description: 'Manage class sessions, geolocation checks, exceptions, approvals and attendance reports.',
+  },
+  {
+    icon: FlaskConical,
+    label: 'Research',
+    title: 'Move research forward',
+    description: 'Coordinate projects, milestones, collaborators, references and supervisor review.',
+  },
+];
+
 export default function LandingPage() {
   return (
     <div className="public-site">
@@ -37,7 +64,8 @@ export default function LandingPage() {
             <img src={schaidLogo} alt="Schaid" />
           </Link>
           <div className="public-nav-links">
-            <a href="#how-it-works">How it works</a>
+            <a href="#platform">Platform</a>
+            <a href="#solutions">Solutions</a>
             <Link to="/resources">Resources</Link>
           </div>
           <Link
@@ -54,10 +82,10 @@ export default function LandingPage() {
         <header className="public-hero">
           <div className="public-hero-inner">
             <div className="public-hero-copy">
-              <p className="public-eyebrow"><span /> A connected academic workspace</p>
-              <h1>Make room for <em>the work</em> that moves learning forward.</h1>
+              <p className="public-eyebrow"><span /> The connected higher education platform</p>
+              <h1>Your institution. <em>Every operation.</em> One platform.</h1>
               <p className="public-hero-description">
-                Schaid brings academic administration, teaching, and research into one secure workspace for your institution.
+                From academic administration and teaching to attendance and research, Schaid brings essential institutional work into one connected workspace.
               </p>
               <div className="public-hero-actions">
                 <Link
@@ -68,38 +96,60 @@ export default function LandingPage() {
                   Open your workspace <ArrowRight size={16} aria-hidden="true" />
                 </Link>
                 <a className="public-text-link" href="#how-it-works">
-                  See how it fits together <ArrowDown size={15} aria-hidden="true" />
+                  Explore the platform <ArrowDown size={15} aria-hidden="true" />
                 </a>
               </div>
               <p className="public-friction-note"><LockKeyhole size={13} aria-hidden="true" /> For invited institution members</p>
             </div>
 
             <div className="public-hero-art" aria-label="Illustration of connected academic workflows">
-              <div className="public-art-caption"><span>THE INSTITUTION WORKSPACE</span><span>01 — 03</span></div>
-              <div className="public-art-map">
-                <div className="public-art-axis" aria-hidden="true" />
-                <div className="public-art-node public-art-node-main">
-                  <span className="public-art-node-mark" aria-hidden="true">S</span>
-                  <div><strong>One institution</strong><span>One connected workspace</span></div>
-                  <span className="public-art-node-mark">S</span>
-                </div>
-                <div className="public-art-node public-art-node-academic">
-                  <span className="public-art-icon"><Layers3 size={17} /></span>
-                  <div><strong>Academic structure</strong><span>Programmes · courses · terms</span></div>
-                  <span className="public-art-index">01</span>
-                </div>
-                <div className="public-art-node public-art-node-teaching">
-                  <span className="public-art-icon"><BookOpen size={17} /></span>
-                  <div><strong>Teaching &amp; learning</strong><span>Classes · materials · assessment</span></div>
-                  <span className="public-art-index">02</span>
-                </div>
-                <div className="public-art-node public-art-node-research">
-                  <span className="public-art-icon"><FlaskConical size={17} /></span>
-                  <div><strong>Research workspace</strong><span>Projects · references · review</span></div>
-                  <span className="public-art-index">03</span>
+              <div className="public-art-caption"><span>SCHAID WORKSPACE</span><span className="public-art-live"><i /> ALL SYSTEMS READY</span></div>
+              <div className="public-product-preview">
+                <aside aria-hidden="true">
+                  <span className="public-preview-logo">S</span>
+                  <span className="active"><BarChart3 size={13} /></span>
+                  <span><BookOpen size={13} /></span>
+                  <span><ScanLine size={13} /></span>
+                  <span><FlaskConical size={13} /></span>
+                </aside>
+                <div className="public-preview-main">
+                  <header>
+                    <div><span>UNIVERSITY WORKSPACE</span><strong>Academic overview</strong></div>
+                    <span className="public-preview-avatar">OA</span>
+                  </header>
+
+                  <section className="public-platform" id="platform" aria-labelledby="platform-title">
+                    <div className="public-platform-heading">
+                      <div>
+                        <p className="public-eyebrow">One platform, clear responsibilities</p>
+                        <h2 id="platform-title">The academic institution,<br /><em>connected in one place.</em></h2>
+                      </div>
+                      <p>Schaid gives each team a relevant workspace without losing the institution-wide structure around the work.</p>
+                    </div>
+                    <div className="public-platform-grid">
+                      {platformFeatures.map(({ icon: Icon, label, title, description }) => (
+                        <article className="public-platform-card" key={label}>
+                          <div className="public-platform-card-top"><span>{label}</span><Icon size={18} aria-hidden="true" /></div>
+                          <h3>{title}</h3>
+                          <p>{description}</p>
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                  <div className="public-preview-grid">
+                    <article><span>Active courses</span><strong>24</strong><small>Across 6 departments</small></article>
+                    <article><span>Attendance</span><strong>91%</strong><small>Today’s session average</small></article>
+                    <article><span>Grade approvals</span><strong>08</strong><small>Awaiting review</small></article>
+                  </div>
+                  <div className="public-preview-panel">
+                    <div className="public-preview-panel-head"><strong>Institution activity</strong><span>This week</span></div>
+                    <div className="public-preview-chart" aria-hidden="true">
+                      {[42, 58, 51, 72, 64, 86, 78].map((height, index) => <i key={index} style={{ height: `${height}%` }} />)}
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div className="public-art-foot"><span>CONNECTED BY DESIGN</span><span>ACADEMIC LIFE, IN CONTEXT</span></div>
+              <div className="public-art-foot"><span>ONE CONNECTED VIEW</span><span>ROLES · WORKFLOWS · RECORDS</span></div>
             </div>
           </div>
           <div className="public-hero-rule"><span>ACADEMICS</span><span>TEACHING</span><span>RESEARCH</span><span>ONE SECURE WORKSPACE</span></div>
@@ -124,6 +174,19 @@ export default function LandingPage() {
                 <span className="public-workflow-arrow" aria-hidden="true"><ArrowRight size={18} /></span>
               </article>
             ))}
+          </div>
+        </section>
+
+        <section className="public-solutions" id="solutions" aria-labelledby="solutions-title">
+          <div className="public-solutions-heading">
+            <p className="public-eyebrow">Built around the people doing the work</p>
+            <h2 id="solutions-title">A relevant view for <em>every role.</em></h2>
+          </div>
+          <div className="public-solutions-grid">
+            <article><span>01</span><h3>Institutions</h3><p>Coordinate academic structures, records and institutional operations.</p></article>
+            <article><span>02</span><h3>Lecturers</h3><p>Manage courses, learning activity, attendance and assessment.</p></article>
+            <article><span>03</span><h3>Students</h3><p>Navigate classes, materials, assignments and academic requirements.</p></article>
+            <article><span>04</span><h3>Researchers</h3><p>Organize projects, references, milestones and supervisor collaboration.</p></article>
           </div>
         </section>
 

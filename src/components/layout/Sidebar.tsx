@@ -13,15 +13,12 @@ import {
   LayoutDashboard,
   LogOut,
   MoreHorizontal,
-  Monitor,
-  ReceiptText,
   ScanLine,
   ShieldCheck,
   ScrollText,
   Settings,
   UserRoundCheck,
   Users,
-  WalletCards,
 } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import schaidLogo from '../../assets/schaid.png';
@@ -139,48 +136,6 @@ const navSections: NavSection[] = [
         icon: <Users size={16} />,
         requiredPermissions: ['membership.read', 'membership.manage', 'user.invite'],
       },
-      {
-        to: '/app/admin/admissions',
-        label: 'Admissions',
-        icon: <UserRoundCheck size={16} />,
-        allowedRoles: ['school_admin'],
-      },
-      {
-        to: '/app/admin/hr',
-        label: 'Staff',
-        icon: <Users size={16} />,
-        allowedRoles: ['school_admin', 'department_admin'],
-      },
-      {
-        to: '/app/hr/attendance',
-        label: 'Staff attendance',
-        icon: <CalendarDays size={16} />,
-        allowedRoles: ['school_admin', 'department_admin'],
-      },
-      {
-        to: '/app/finance/fees',
-        label: 'Fees & invoices',
-        icon: <WalletCards size={16} />,
-        allowedRoles: ['school_admin'],
-      },
-      {
-        to: '/app/finance/payments',
-        label: 'Payments',
-        icon: <ReceiptText size={16} />,
-        allowedRoles: ['school_admin'],
-      },
-      {
-        to: '/app/finance/expenses',
-        label: 'Expenses',
-        icon: <ReceiptText size={16} />,
-        allowedRoles: ['school_admin'],
-      },
-      {
-        to: '/app/admin/inventory',
-        label: 'Inventory',
-        icon: <Landmark size={16} />,
-        allowedRoles: ['school_admin'],
-      },
     ],
   },
   {
@@ -214,18 +169,6 @@ const navSections: NavSection[] = [
   {
     title: 'Portals',
     items: [
-      {
-        to: '/app/portals/student',
-        label: 'Student portal',
-        icon: <Monitor size={16} />,
-        allowedRoles: ['student', 'class_rep'],
-      },
-      {
-        to: '/app/portals/parent',
-        label: 'Parent portal',
-        icon: <Monitor size={16} />,
-        allowedRoles: ['parent'],
-      },
       { to: '/app/portals/notifications', label: 'Notifications', icon: <Bell size={16} /> },
     ],
   },
