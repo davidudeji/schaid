@@ -17,6 +17,7 @@ import {
   verifyDownloadUrl,
 } from '../src/domain/security.js';
 import { extractTextFromDocument } from '../src/domain/textExtractor.js';
+import { buildDailyPlan } from '../src/services/paceEngine.js';
 import {
   haversineDistanceMeters,
   verifyAgainstAdminLocations,
@@ -163,6 +164,24 @@ test('Domain rules: timetable touching endpoints & conflict detection', () => {
   );
   assert.equal(conflicts.length, 1);
   assert.equal(conflicts[0].severity, 'HARD');
+});
+
+test('Cognitive LMS: adaptive pace switches to high-yield triage when capacity is exceeded', () => {
+  const plan = buildDailyPlan({
+    nodes: [
+      { id: 'n1', orderIndex: 1, title: 'Core one', estimatedMinutes: 70, priorityWeight: 3, completed: false },
+      { id: 'n2', orderIndex: 2, title: 'Core two', estimatedMinutes: 70, priorityWeight: 3, completed: false },
+      { id: 'n3', orderIndex: 3, title: 'Supplement', estimatedMinutes: 60, priorityWeight: 1, completed: false },
+    ],
+    dueReviewCount: 8,
+    targetDeadline: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+    dailyBudgetMinutes: 30,
+    maxCapacityMinutes: 60,
+  });
+  assert.equal(plan.mode, 'TRIAGE_OUT_OF_TIME');
+  assert.equal(plan.dueReviewMinutes, 6);
+  assert.ok(plan.todaysNodes.length <= 2);
+  assert.ok(plan.deferredLowYieldNodes.length >= 1);
 });
 
 test('Domain rules: citation formatting blocks missing fields & never fabricates DOI', () => {

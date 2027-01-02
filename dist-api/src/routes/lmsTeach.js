@@ -7,6 +7,8 @@ import { computeClassStatistics, computeFinalGrade, validateComponentWeights, va
 import { gradeForScore } from '../domain/academicPolicy.js';
 import { neutralizeCsvCell } from '../domain/security.js';
 import { extractTextFromDocument } from '../domain/textExtractor.js';
+import { buildDailyPlan } from '../services/paceEngine.js';
+import { initNewFsrsCard, reviewFsrsCard } from '../services/fsrsService.js';
 export function createLmsTeachRouter(store) {
     const router = Router();
     const requireAuth = requireAuthMiddleware(store);
@@ -205,6 +207,7 @@ export function createLmsTeachRouter(store) {
                 sizeBytes: buffer.byteLength,
                 extractedText: extracted.text,
                 wordCount: extracted.wordCount,
+                format: extracted.format,
                 uploadedById: request.appAuth.userId,
                 createdAt: new Date().toISOString(),
             };
@@ -297,6 +300,180 @@ export function createLmsTeachRouter(store) {
                 store.lessonProgress.splice(existingIdx, 1);
             }
             response.json({ lessonId: lesson.id, completed: body.completed });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    // Cognitive study roadmaps, active recall cards, and adaptive pacing
+    router.get('/lms/classes/:classId/roadmaps', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const cls = assertClassAccess(request, String(request.params.classId), 'learn');
+            const membershipId = request.appAuth.membershipId;
+            const items = store.cognitiveRoadmaps.filter((roadmap) => roadmap.institutionId === cls.institutionId
+                && roadmap.classId === cls.id
+                && (roadmap.ownerMembershipId === membershipId || request.appAuth.permissions.includes('lms.manage')));
+            response.json({ items });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.post('/lms/materials/:id/roadmap', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const material = store.materials.find((item) => item.id === request.params.id && item.institutionId === request.appAuth.institutionId);
+            if (!material)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, material.classId, 'learn');
+            const input = z.object({
+                targetDeadline: z.string().min(10),
+                dailyBudgetMinutes: z.number().int().min(10).max(480).default(30),
+                maxCapacityMinutes: z.number().int().min(10).max(720).default(90),
+            }).parse(request.body);
+            if (Date.parse(input.targetDeadline) <= Date.now()) {
+                throw new ApiError(422, 'INVALID_DEADLINE', 'The study deadline must be in the future.');
+            }
+            const existing = store.cognitiveRoadmaps.find((roadmap) => roadmap.materialId === material.id
+                && roadmap.ownerMembershipId === request.appAuth.membershipId);
+            if (existing) {
+                existing.targetDeadline = input.targetDeadline;
+                existing.dailyBudgetMinutes = input.dailyBudgetMinutes;
+                existing.maxCapacityMinutes = input.maxCapacityMinutes;
+                response.json({ roadmap: existing, regenerated: false });
+                return;
+            }
+            const paragraphs = material.extractedText
+                .split(/\n{2,}|(?<=[.!?])\s+(?=[A-Z])/)
+                .map((part) => part.replace(/\s+/g, ' ').trim())
+                .filter((part) => part.length >= 30)
+                .slice(0, 12);
+            const chunks = paragraphs.length > 0
+                ? paragraphs
+                : material.extractedText.trim()
+                    ? [material.extractedText.trim().slice(0, 4500)]
+                    : ['This learning material does not contain extractable text.'];
+            const roadmapId = `road_${randomUUID().slice(0, 8)}`;
+            const nodes = chunks.map((chunk, index) => {
+                const firstSentence = chunk.split(/[.!?]/)[0]?.trim();
+                const title = firstSentence
+                    ? firstSentence.slice(0, 72)
+                    : `Study section ${index + 1}`;
+                const priorityWeight = index === 0 ? 3 : index < 3 ? 2 : 1;
+                return {
+                    id: `rnode_${randomUUID().slice(0, 8)}`,
+                    orderIndex: index + 1,
+                    title,
+                    content: chunk,
+                    estimatedMinutes: Math.max(5, Math.min(15, Math.ceil(chunk.length / 700 * 5))),
+                    priorityWeight,
+                    completed: false,
+                };
+            });
+            const cards = nodes.flatMap((node, nodeIndex) => {
+                const sentences = node.content.match(/[^.!?]+[.!?]+|[^.!?]+$/g)?.map((sentence) => sentence.trim()).filter(Boolean) ?? [];
+                const anchor = sentences[0]?.slice(0, 220) ?? node.content.slice(0, 220);
+                const cardState = initNewFsrsCard();
+                return [
+                    {
+                        id: `rcard_${randomUUID().slice(0, 8)}`,
+                        nodeId: node.id,
+                        question: `In your own words, explain the key point in "${node.title}".`,
+                        answer: anchor,
+                        ...cardState,
+                    },
+                    {
+                        id: `rcard_${randomUUID().slice(0, 8)}`,
+                        nodeId: node.id,
+                        question: `What is one application or consequence of this section? (Section ${nodeIndex + 1})`,
+                        answer: anchor,
+                        ...cardState,
+                    },
+                ];
+            });
+            const roadmap = {
+                id: roadmapId,
+                institutionId: material.institutionId,
+                classId: material.classId,
+                materialId: material.id,
+                ownerMembershipId: request.appAuth.membershipId,
+                title: material.title,
+                sourceType: material.format === 'docx' ? 'docx' : material.format === 'pdf' ? 'pdf' : 'txt',
+                targetDeadline: input.targetDeadline,
+                dailyBudgetMinutes: input.dailyBudgetMinutes,
+                maxCapacityMinutes: input.maxCapacityMinutes,
+                status: 'ON_TRACK',
+                nodes,
+                cards,
+            };
+            store.cognitiveRoadmaps.push(roadmap);
+            response.status(201).json({ roadmap, regenerated: true });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.get('/lms/roadmaps/:id/daily', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const roadmap = store.cognitiveRoadmaps.find((item) => item.id === request.params.id && item.institutionId === request.appAuth.institutionId);
+            if (!roadmap)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, roadmap.classId, 'learn');
+            if (roadmap.ownerMembershipId !== request.appAuth.membershipId
+                && !request.appAuth.permissions.includes('lms.manage')) {
+                throw notFound(getRequestId(request));
+            }
+            const dueReviewCount = roadmap.cards.filter((card) => Date.parse(card.due) <= Date.now()).length;
+            const plan = buildDailyPlan({
+                nodes: roadmap.nodes,
+                dueReviewCount,
+                targetDeadline: new Date(roadmap.targetDeadline),
+                dailyBudgetMinutes: roadmap.dailyBudgetMinutes,
+                maxCapacityMinutes: roadmap.maxCapacityMinutes,
+            });
+            roadmap.status = plan.mode;
+            response.json({ plan, roadmapStatus: roadmap.status });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.post('/lms/roadmap-nodes/:nodeId/complete', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const roadmap = store.cognitiveRoadmaps.find((item) => item.institutionId === request.appAuth.institutionId
+                && item.nodes.some((node) => node.id === request.params.nodeId));
+            if (!roadmap)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, roadmap.classId, 'learn');
+            if (roadmap.ownerMembershipId !== request.appAuth.membershipId)
+                throw notFound(getRequestId(request));
+            const node = roadmap.nodes.find((item) => item.id === request.params.nodeId);
+            if (!node)
+                throw notFound(getRequestId(request));
+            const input = z.object({ completed: z.boolean().default(true) }).parse(request.body ?? {});
+            node.completed = input.completed;
+            response.json({ node });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.post('/lms/reviews/:cardId', requireAuth, requireTenant, requireAnyPerm(['lms.learn', 'lms.manage']), (request, response, next) => {
+        try {
+            const roadmap = store.cognitiveRoadmaps.find((item) => item.institutionId === request.appAuth.institutionId
+                && item.cards.some((card) => card.id === request.params.cardId));
+            if (!roadmap)
+                throw notFound(getRequestId(request));
+            assertClassAccess(request, roadmap.classId, 'learn');
+            if (roadmap.ownerMembershipId !== request.appAuth.membershipId)
+                throw notFound(getRequestId(request));
+            const card = roadmap.cards.find((item) => item.id === request.params.cardId);
+            if (!card)
+                throw notFound(getRequestId(request));
+            const input = z.object({ rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]) }).parse(request.body);
+            const reviewed = reviewFsrsCard(card, input.rating);
+            Object.assign(card, reviewed);
+            card.lastReview = reviewed.lastReview;
+            response.json({ card });
         }
         catch (error) {
             next(error);

@@ -494,10 +494,47 @@ export interface SchaidStore {
     sizeBytes: number;
     extractedText: string;
     wordCount: number;
+    format?: 'pdf' | 'docx' | 'txt';
     uploadedById: string;
     createdAt: string;
   }>;
   materialProgress: Array<{ materialId: string; membershipId: string; completedAt: string }>;
+  cognitiveRoadmaps: Array<{
+    id: string;
+    institutionId: string;
+    classId: string;
+    materialId: string;
+    ownerMembershipId: string;
+    title: string;
+    sourceType: 'pdf' | 'txt' | 'docx';
+    targetDeadline: string;
+    dailyBudgetMinutes: number;
+    maxCapacityMinutes: number;
+    status: 'ON_TRACK' | 'REBALANCED' | 'TRIAGE_OUT_OF_TIME';
+    nodes: Array<{
+      id: string;
+      orderIndex: number;
+      title: string;
+      content: string;
+      estimatedMinutes: number;
+      priorityWeight: 1 | 2 | 3;
+      completed: boolean;
+    }>;
+    cards: Array<{
+      id: string;
+      nodeId: string;
+      question: string;
+      answer: string;
+      due: string;
+      stability: number;
+      difficulty: number;
+      scheduledDays: number;
+      reps: number;
+      lapses: number;
+      state: number;
+      lastReview?: string;
+    }>;
+  }>;
   discussions: Array<{
     id: string;
     institutionId: string;
@@ -1173,6 +1210,7 @@ export function createSeededStore(options: { includeSampleData?: boolean } = {})
       },
     ],
     materialProgress: [],
+    cognitiveRoadmaps: [],
     discussions: [
       {
         id: 'disc_1',
@@ -1421,6 +1459,7 @@ export function createSeededStore(options: { includeSampleData?: boolean } = {})
       'quizAttempts',
       'studentNotes',
       'announcements',
+      'cognitiveRoadmaps',
       'attendanceSessions',
       'manualAttendanceTemplates',
       'manualAttendanceSheetInstances',

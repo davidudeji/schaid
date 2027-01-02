@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { computeClassStatistics, computeFinalGrade, detectTimetableConflicts, formatBibliography, formatCitation, timeIntervalsOverlap, } from '../src/domain/rules.js';
 import { neutralizeCsvCell, signDownloadUrl, validatePasswordStrength, verifyDownloadUrl, } from '../src/domain/security.js';
 import { extractTextFromDocument } from '../src/domain/textExtractor.js';
+import { buildDailyPlan } from '../src/services/paceEngine.js';
 import { haversineDistanceMeters, verifyAgainstAdminLocations, } from '../src/domain/geolocation.js';
 async function startTestServer() {
     const { app, store } = createApp();
@@ -118,6 +119,23 @@ test('Domain rules: timetable touching endpoints & conflict detection', () => {
     const conflicts = detectTimetableConflicts({ classId: 'c2', lecturerId: 'lec1', room: 'R2', dayOfWeek: 1, startTimeLocal: '11:00', endTimeLocal: '13:00' }, [{ id: 's1', classId: 'c1', lecturerId: 'lec1', room: 'R1', dayOfWeek: 1, startTimeLocal: '10:00', endTimeLocal: '12:00' }]);
     assert.equal(conflicts.length, 1);
     assert.equal(conflicts[0].severity, 'HARD');
+});
+test('Cognitive LMS: adaptive pace switches to high-yield triage when capacity is exceeded', () => {
+    const plan = buildDailyPlan({
+        nodes: [
+            { id: 'n1', orderIndex: 1, title: 'Core one', estimatedMinutes: 70, priorityWeight: 3, completed: false },
+            { id: 'n2', orderIndex: 2, title: 'Core two', estimatedMinutes: 70, priorityWeight: 3, completed: false },
+            { id: 'n3', orderIndex: 3, title: 'Supplement', estimatedMinutes: 60, priorityWeight: 1, completed: false },
+        ],
+        dueReviewCount: 8,
+        targetDeadline: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+        dailyBudgetMinutes: 30,
+        maxCapacityMinutes: 60,
+    });
+    assert.equal(plan.mode, 'TRIAGE_OUT_OF_TIME');
+    assert.equal(plan.dueReviewMinutes, 6);
+    assert.ok(plan.todaysNodes.length <= 2);
+    assert.ok(plan.deferredLowYieldNodes.length >= 1);
 });
 test('Domain rules: citation formatting blocks missing fields & never fabricates DOI', () => {
     // AC-RES-009: missing year blocks generation
@@ -467,6 +485,53 @@ test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
             }),
         });
         assert.equal(dupDoi.status, 409);
+        const zoteroConnect = await api('/research/zotero/connect', {
+            method: 'POST',
+            token: studentToken,
+            body: JSON.stringify({
+                zoteroUserId: '12345',
+                apiKey: 'test-secret-key',
+                accountName: 'Zara Zotero',
+            }),
+        });
+        assert.equal(zoteroConnect.status, 201);
+        assert.equal(zoteroConnect.data.apiKey, undefined);
+        const zoteroStatus = await api('/research/zotero/status', { token: studentToken });
+        assert.equal(zoteroStatus.status, 200);
+        assert.equal(zoteroStatus.data.connected, true);
+        const zoteroImport = await api('/research/projects/proj_1/zotero/import', {
+            method: 'POST',
+            token: studentToken,
+            body: JSON.stringify({
+                references: [{
+                        itemKey: 'ZOTERO1',
+                        refType: 'journal_article',
+                        title: 'Zotero Imported Reference',
+                        authors: ['A. Researcher'],
+                        year: 2026,
+                        containerTitle: 'Research Journal',
+                        doi: '10.0000/zotero.2026.1',
+                    }],
+            }),
+        });
+        assert.equal(zoteroImport.status, 201);
+        assert.equal(zoteroImport.data.imported, 1);
+        const duplicateZoteroImport = await api('/research/projects/proj_1/zotero/import', {
+            method: 'POST',
+            token: studentToken,
+            body: JSON.stringify({
+                references: [{
+                        itemKey: 'ZOTERO2',
+                        refType: 'journal_article',
+                        title: 'Duplicate Zotero Reference',
+                        authors: ['A. Researcher'],
+                        year: 2026,
+                        doi: '10.0000/zotero.2026.1',
+                    }],
+            }),
+        });
+        assert.equal(duplicateZoteroImport.status, 201);
+        assert.equal(duplicateZoteroImport.data.duplicates, 1);
         // Research project management and owner-controlled team membership
         const updateProject = await api('/research/projects/proj_1', {
             method: 'PATCH',

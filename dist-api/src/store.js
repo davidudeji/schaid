@@ -510,6 +510,7 @@ export function createSeededStore(options = {}) {
             },
         ],
         materialProgress: [],
+        cognitiveRoadmaps: [],
         discussions: [
             {
                 id: 'disc_1',
@@ -756,6 +757,7 @@ export function createSeededStore(options = {}) {
             'quizAttempts',
             'studentNotes',
             'announcements',
+            'cognitiveRoadmaps',
             'attendanceSessions',
             'manualAttendanceTemplates',
             'manualAttendanceSheetInstances',

@@ -93,6 +93,51 @@ interface AnnouncementItem {
   createdAt: string;
 }
 
+interface CognitiveNode {
+  id: string;
+  orderIndex: number;
+  title: string;
+  content: string;
+  estimatedMinutes: number;
+  priorityWeight: 1 | 2 | 3;
+  completed: boolean;
+}
+
+interface CognitiveCard {
+  id: string;
+  nodeId: string;
+  question: string;
+  answer: string;
+  due: string;
+  stability: number;
+  difficulty: number;
+  state: number;
+  reps: number;
+  lapses: number;
+}
+
+interface CognitiveRoadmap {
+  id: string;
+  materialId: string;
+  title: string;
+  targetDeadline: string;
+  dailyBudgetMinutes: number;
+  maxCapacityMinutes: number;
+  status: 'ON_TRACK' | 'REBALANCED' | 'TRIAGE_OUT_OF_TIME';
+  nodes: CognitiveNode[];
+  cards: CognitiveCard[];
+}
+
+interface DailyPlan {
+  mode: 'ON_TRACK' | 'REBALANCED' | 'TRIAGE_OUT_OF_TIME';
+  daysRemaining: number;
+  requiredDailyMinutes: number;
+  dueReviewMinutes: number;
+  todaysNodes: CognitiveNode[];
+  deferredLowYieldNodes: CognitiveNode[];
+  message: string;
+}
+
 interface LearningClass {
   id: string;
   section: string;
@@ -121,7 +166,7 @@ export default function Learning() {
   const requestedCourseCode = searchParams.get('course') ?? '';
   const [classes, setClasses] = useState<LearningClass[]>([]);
   const [selectedClassId, setSelectedClassId] = useState('');
-  const [tab, setTab] = useState<'info' | 'syllabus' | 'assessments' | 'quizzes' | 'notes' | 'announcements' | 'discussions'>('syllabus');
+  const [tab, setTab] = useState<'info' | 'syllabus' | 'study' | 'assessments' | 'quizzes' | 'notes' | 'announcements' | 'discussions'>('syllabus');
 
   const [modules, setModules] = useState<SyllabusModule[]>([]);
   const [materials, setMaterials] = useState<CourseMaterialItem[]>([]);
@@ -130,6 +175,12 @@ export default function Learning() {
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [quizzes, setQuizzes] = useState<QuizItem[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [roadmaps, setRoadmaps] = useState<CognitiveRoadmap[]>([]);
+  const [selectedRoadmapId, setSelectedRoadmapId] = useState('');
+  const [dailyPlan, setDailyPlan] = useState<DailyPlan | null>(null);
+  const [recallCard, setRecallCard] = useState<CognitiveCard | null>(null);
+  const [recallAnswerVisible, setRecallAnswerVisible] = useState(false);
+  const [roadmapModalOpen, setRoadmapModalOpen] = useState(false);
   const [activeQuiz, setActiveQuiz] = useState<QuizItem | null>(null);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, string[]>>({});
   const [quizScore, setQuizScore] = useState<number | null>(null);
@@ -182,6 +233,9 @@ export default function Learning() {
     setNotes([]);
     setQuizzes([]);
     setAnnouncements([]);
+    setRoadmaps([]);
+    setSelectedRoadmapId('');
+    setDailyPlan(null);
     if (!selectedClassId || !getStoredToken()) return;
 
     let cancelled = false;
@@ -193,7 +247,8 @@ export default function Learning() {
       apiFetch<{ items: NoteItem[] }>(`/lms/classes/${selectedClassId}/notes`),
       apiFetch<{ items: QuizItem[] }>(`/lms/classes/${selectedClassId}/quizzes`),
       apiFetch<{ items: AnnouncementItem[] }>(`/lms/classes/${selectedClassId}/announcements`),
-    ]).then(([modsRes, matsRes, asgRes, discRes, notesRes, quizzesRes, announcementsRes]) => {
+      apiFetch<{ items: CognitiveRoadmap[] }>(`/lms/classes/${selectedClassId}/roadmaps`),
+    ]).then(([modsRes, matsRes, asgRes, discRes, notesRes, quizzesRes, announcementsRes, roadmapsRes]) => {
       if (cancelled) return;
       setModules(modsRes.status === 'fulfilled'
         ? modsRes.value.items.map((module, index) => ({
@@ -212,8 +267,12 @@ export default function Learning() {
       setNotes(notesRes.status === 'fulfilled' ? notesRes.value.items : []);
       setQuizzes(quizzesRes.status === 'fulfilled' ? quizzesRes.value.items : []);
       setAnnouncements(announcementsRes.status === 'fulfilled' ? announcementsRes.value.items : []);
+      if (roadmapsRes.status === 'fulfilled') {
+        setRoadmaps(roadmapsRes.value.items);
+        setSelectedRoadmapId(roadmapsRes.value.items[0]?.id ?? '');
+      }
 
-      const failedRequest = [modsRes, matsRes, asgRes, discRes, notesRes, quizzesRes, announcementsRes]
+      const failedRequest = [modsRes, matsRes, asgRes, discRes, notesRes, quizzesRes, announcementsRes, roadmapsRes]
         .find((result) => result.status === 'rejected');
       if (failedRequest?.status === 'rejected') {
         setNotice(failedRequest.reason instanceof ApiClientError
@@ -226,8 +285,101 @@ export default function Learning() {
     };
   }, [selectedClassId]);
 
+  useEffect(() => {
+    if (selectedRoadmapId) void loadDailyPlan(selectedRoadmapId);
+  }, [selectedRoadmapId]);
+
   const studiedCount = materials.filter((m) => m.completed).length;
   const progressPercent = materials.length > 0 ? Math.round((studiedCount / materials.length) * 100) : 0;
+
+  async function loadDailyPlan(roadmapId: string) {
+    if (!roadmapId) {
+      setDailyPlan(null);
+      return;
+    }
+    try {
+      const result = await apiFetch<{ plan: DailyPlan }>(`/lms/roadmaps/${roadmapId}/daily`);
+      setDailyPlan(result.plan);
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to load today’s study plan.');
+    }
+  }
+
+  async function createRoadmap(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const materialId = String(form.get('materialId') ?? '');
+    const targetDeadline = String(form.get('targetDeadline') ?? '');
+    if (!materialId || !targetDeadline) return;
+    try {
+      const result = await apiFetch<{ roadmap: CognitiveRoadmap }>(`/lms/materials/${materialId}/roadmap`, {
+        method: 'POST',
+        body: JSON.stringify({
+          targetDeadline: new Date(targetDeadline).toISOString(),
+          dailyBudgetMinutes: Number(form.get('dailyBudgetMinutes') ?? 30),
+          maxCapacityMinutes: Number(form.get('maxCapacityMinutes') ?? 90),
+        }),
+      });
+      setRoadmaps((list) => {
+        const existing = list.find((item) => item.id === result.roadmap.id);
+        return existing
+          ? list.map((item) => item.id === result.roadmap.id ? result.roadmap : item)
+          : [result.roadmap, ...list];
+      });
+      setSelectedRoadmapId(result.roadmap.id);
+      await loadDailyPlan(result.roadmap.id);
+      setRoadmapModalOpen(false);
+      setNotice(`Study roadmap created for "${result.roadmap.title}".`);
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to create study roadmap.');
+    }
+  }
+
+  async function completeRoadmapNode(node: CognitiveNode, completed: boolean) {
+    try {
+      await apiFetch(`/lms/roadmap-nodes/${node.id}/complete`, {
+        method: 'POST',
+        body: JSON.stringify({ completed }),
+      });
+      setRoadmaps((list) => list.map((roadmap) => ({
+        ...roadmap,
+        nodes: roadmap.nodes.map((item) => item.id === node.id ? { ...item, completed } : item),
+      })));
+      if (selectedRoadmapId) await loadDailyPlan(selectedRoadmapId);
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to update roadmap progress.');
+    }
+  }
+
+  async function startRecall(roadmap: CognitiveRoadmap) {
+    const dueCard = roadmap.cards.find((card) => Date.parse(card.due) <= Date.now())
+      ?? roadmap.cards[0];
+    setRecallCard(dueCard ?? null);
+    setRecallAnswerVisible(false);
+  }
+
+  async function rateRecallCard(rating: 1 | 2 | 3 | 4) {
+    if (!recallCard) return;
+    try {
+      const result = await apiFetch<{ card: CognitiveCard }>(`/lms/reviews/${recallCard.id}`, {
+        method: 'POST',
+        body: JSON.stringify({ rating }),
+      });
+      setRoadmaps((list) => list.map((roadmap) => ({
+        ...roadmap,
+        cards: roadmap.cards.map((card) => card.id === result.card.id ? result.card : card),
+      })));
+      setRecallAnswerVisible(false);
+      const roadmap = roadmaps.find((item) => item.cards.some((card) => card.id === recallCard.id));
+      const nextCard = roadmap?.cards.find((card) => card.id !== recallCard.id && Date.parse(card.due) <= Date.now())
+        ?? roadmap?.cards.find((card) => card.id !== recallCard.id)
+        ?? null;
+      setRecallCard(nextCard);
+      if (selectedRoadmapId) await loadDailyPlan(selectedRoadmapId);
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to save recall rating.');
+    }
+  }
 
   async function toggleMaterialProgress(materialId: string, completed: boolean) {
     try {
@@ -537,6 +689,7 @@ export default function Learning() {
         {([
           ['info', 'Course Info'],
           ['syllabus', 'Syllabus & Materials'],
+          ['study', 'Study Plan'],
           ['assessments', 'Assessments'],
           ['quizzes', 'Quizzes'],
           ['notes', 'Private Notes'],
@@ -716,7 +869,101 @@ export default function Learning() {
         </section>
       )}
 
-      {/* Tab 3: Assessments (Assignments + File Upload) */}
+      {/* Tab 3: Adaptive Study Plan & Active Recall */}
+      {tab === 'study' && (
+        <section style={{ display: 'grid', gap: 14 }}>
+          <div className="foundation-panel" style={{ padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div>
+              <p className="overview-eyebrow">Cognitive study workspace</p>
+              <h2 style={{ margin: '4px 0 0', fontSize: 16 }}>Adaptive roadmap & active recall</h2>
+            </div>
+            <button type="button" className="foundation-primary" disabled={!selectedClass || materials.length === 0} onClick={() => setRoadmapModalOpen(true)}>
+              <Plus size={14} /> Create study roadmap
+            </button>
+          </div>
+
+          {roadmaps.length === 0 ? (
+            <div className="foundation-panel" style={{ padding: 18, color: 'var(--text-muted)', fontSize: 13 }}>
+              Create a roadmap from an uploaded PDF, DOCX, or TXT material to generate prioritized study sections and recall cards.
+            </div>
+          ) : (
+            <>
+              <div className="foundation-panel" style={{ padding: 16, display: 'grid', gap: 12 }}>
+                <label style={{ display: 'grid', gap: 7 }}>
+                  <span style={{ color: 'var(--text-secondary)', fontSize: 12 }}>Study roadmap</span>
+                  <select value={selectedRoadmapId} onChange={(event) => setSelectedRoadmapId(event.target.value)} style={{ height: 40, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 10px' }}>
+                    {roadmaps.map((roadmap) => <option key={roadmap.id} value={roadmap.id}>{roadmap.title}</option>)}
+                  </select>
+                </label>
+                {dailyPlan && (
+                  <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 14, display: 'grid', gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                      <strong>{dailyPlan.mode === 'TRIAGE_OUT_OF_TIME' ? 'High-yield triage' : dailyPlan.mode === 'REBALANCED' ? 'Pace rebalanced' : 'On track'}</strong>
+                      <span className="status-badge status-pending">{dailyPlan.daysRemaining} day(s) left</span>
+                    </div>
+                    <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 13 }}>{dailyPlan.message}</p>
+                    <small style={{ color: 'var(--text-muted)' }}>{dailyPlan.requiredDailyMinutes} min/day · {dailyPlan.dueReviewMinutes} min of recall reviews</small>
+                  </div>
+                )}
+              </div>
+
+              {roadmaps.filter((roadmap) => roadmap.id === selectedRoadmapId).map((roadmap) => (
+                <div key={roadmap.id} style={{ display: 'grid', gap: 12 }}>
+                  <div className="foundation-panel" style={{ padding: 16, display: 'grid', gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                      <strong>Today’s study sections</strong>
+                      <button type="button" className="foundation-secondary" onClick={() => startRecall(roadmap)}>Test recall</button>
+                    </div>
+                    {(dailyPlan?.todaysNodes.length ?? 0) === 0 ? (
+                      <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>No study sections remain for today.</p>
+                    ) : (dailyPlan?.todaysNodes ?? []).map((node) => (
+                      <article key={node.id} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 12, display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
+                        <div>
+                          <strong style={{ fontSize: 13 }}>{node.title}</strong>
+                          <p style={{ margin: '5px 0 0', color: 'var(--text-muted)', fontSize: 12 }}>{node.estimatedMinutes} min · Priority {node.priorityWeight}</p>
+                        </div>
+                        <button type="button" className="foundation-secondary" onClick={() => completeRoadmapNode(node, !roadmap.nodes.find((item) => item.id === node.id)?.completed)}>
+                          {roadmap.nodes.find((item) => item.id === node.id)?.completed ? <CheckCircle2 size={14} /> : <Circle size={14} />}
+                          {roadmap.nodes.find((item) => item.id === node.id)?.completed ? 'Completed' : 'Mark complete'}
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                  {dailyPlan && dailyPlan.deferredLowYieldNodes.length > 0 && (
+                    <div className="foundation-panel" style={{ padding: 16 }}>
+                      <strong style={{ display: 'block', marginBottom: 8 }}>Deferred for triage</strong>
+                      <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>{dailyPlan.deferredLowYieldNodes.map((node) => node.title).join(' · ')}</p>
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {recallCard && (
+                <div className="foundation-panel" style={{ padding: 16, display: 'grid', gap: 12, border: '1px solid var(--indigo-400)' }}>
+                  <p style={{ margin: 0, color: 'var(--indigo-400)', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Active recall</p>
+                  <strong>{recallCard.question}</strong>
+                  {!recallAnswerVisible ? (
+                    <button type="button" className="foundation-primary" onClick={() => setRecallAnswerVisible(true)}>Show answer</button>
+                  ) : (
+                    <>
+                      <div style={{ padding: 12, borderRadius: 10, background: 'var(--bg-elevated)', color: 'var(--text-secondary)', fontSize: 13 }}>{recallCard.answer}</div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        {([1, 2, 3, 4] as const).map((rating) => (
+                          <button key={rating} type="button" className="foundation-secondary" onClick={() => rateRecallCard(rating)}>
+                            {rating === 1 ? 'Again' : rating === 2 ? 'Hard' : rating === 3 ? 'Good' : 'Easy'}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      {/* Tab 4: Assessments (Assignments + File Upload) */}
       {tab === 'assessments' && (
         <section className="foundation-panel" style={{ overflow: 'hidden' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px', borderBottom: '1px solid var(--border)' }}>
@@ -932,6 +1179,33 @@ export default function Learning() {
                 ))}
           </div>
         </section>
+      )}
+
+      {/* Modal: Create Cognitive Study Roadmap */}
+      {roadmapModalOpen && (
+        <div className="foundation-modal-backdrop" role="presentation" onMouseDown={() => setRoadmapModalOpen(false)}>
+          <form className="foundation-modal" onSubmit={createRoadmap} onMouseDown={(event) => event.stopPropagation()}>
+            <header>
+              <div><p>Adaptive learning</p><h2>Create study roadmap</h2></div>
+              <button type="button" onClick={() => setRoadmapModalOpen(false)} aria-label="Close"><X size={18} /></button>
+            </header>
+            <label>
+              <span>Learning material</span>
+              <select name="materialId" required defaultValue={materials[0]?.id ?? ''}>
+                {materials.map((material) => <option key={material.id} value={material.id}>{material.title}</option>)}
+              </select>
+            </label>
+            <label><span>Target deadline</span><input name="targetDeadline" type="datetime-local" required /></label>
+            <div className="modal-fields">
+              <label><span>Daily budget (minutes)</span><input name="dailyBudgetMinutes" type="number" min="10" max="480" defaultValue="30" required /></label>
+              <label><span>Maximum capacity (minutes)</span><input name="maxCapacityMinutes" type="number" min="10" max="720" defaultValue="90" required /></label>
+            </div>
+            <footer>
+              <button type="button" className="foundation-secondary" onClick={() => setRoadmapModalOpen(false)}>Cancel</button>
+              <button type="submit" className="foundation-primary">Generate roadmap</button>
+            </footer>
+          </form>
+        </div>
       )}
 
       {/* Modal: Add Syllabus Module */}

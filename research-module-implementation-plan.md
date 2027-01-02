@@ -1,39 +1,59 @@
 # Research Module Implementation Plan
 
-## Phase 0 — Audit and Repair
+This is the prioritized audit-first plan. It does not represent implemented feature completion.
 
-- Inventory existing controls and routes.
-- Repair reference creation, deletion, search, and Zotero connection surfaces.
-- Preserve existing project, note, milestone, and citation behavior.
+## P0 — Safety and Persistence
 
-## Phase 1 — Reference Foundation
+1. Add normalized Prisma models for projects, memberships, supervisors, milestones, tasks, papers, versions, annotations, notes, references, collections, tags, and Zotero connections.
+2. Replace in-memory research mutations with tenant-scoped database repository operations.
+3. Remove plaintext API-key/Zotero credential storage design and implement an encrypted credential store or OAuth token vault.
+4. Add database constraints for duplicate DOI/item key/library provenance and tenant ownership.
+5. Add integration tests for tenant isolation and restart persistence.
 
-- Extend reference types and metadata.
-- Add collection and tag persistence.
-- Add duplicate matching, sorting, and merge workflows.
-- Add reference editing and project-switcher UI.
+## P1 — Repair Existing UI and Working APIs
 
-## Phase 2 — Zotero Integration
+1. Add project selection/switching and selected-project state.
+2. Add owner-gated project edit/archive controls.
+3. Add reference details/edit modal and complete metadata fields.
+4. Add team add/remove/role controls and supervisor assignment UI.
+5. Add milestone creation and supervisor review controls.
+6. Add note edit/delete/export/autosave UI with optimistic concurrency handling.
+7. Wire library paper Open to signed file retrieval and an in-app PDF viewer.
+8. Replace audit-only Zotero placeholders with real connection or clearly disable the control until OAuth exists.
 
-- Implement OAuth/token exchange server-side.
-- Retrieve personal/group libraries and collections through Zotero Web API v3.
-- Add paginated synchronization, version tracking, retry, and cancellation.
-- Expose only non-secret connection status to clients.
+## P2 — Zotero Foundation
 
-## Phase 3 — PDF and Notes
+1. Implement OAuth/Web API credential exchange server-side.
+2. Retrieve personal/group libraries and collections.
+3. Add collection preview and selected-item/import workflows.
+4. Persist provenance: provider, library ID, item key, import date, sync date, and library version.
+5. Implement item-key, DOI, and normalized metadata duplicate detection.
+6. Add paginated synchronization, incremental version tracking, retry, cancellation, history, and error reporting.
 
-- Add PDF file retrieval and PDF.js-based reader.
-- Persist robust annotation anchors and annotation categories.
-- Extend notes with autosave, folders, rich text, references, and export.
+## P3 — PDF and Note Features
 
-## Phase 4 — Citation and Literature Review
+1. Integrate PDF.js or an existing suitable viewer.
+2. Support page navigation, zoom, search, thumbnails, download, and print where permitted.
+3. Persist text anchors and page-specific annotations.
+4. Add annotation editing/deletion/navigation/search/export.
+5. Add note folders, rich text/Markdown, links to references/PDF annotations, search, and export.
 
-- Expand citation styles and CSL-compatible formatting.
-- Add literature review matrices and CSV/XLSX export.
-- Integrate citation insertion with the document editor.
+## P4 — Citations and Literature Review
 
-## Phase 5 — Collaboration and AI
+1. Complete CSL-compatible citation/bibliography support.
+2. Add citation insertion and structured citation identifiers.
+3. Add literature review records and a customizable comparison matrix.
+4. Add CSV/XLSX export.
 
-- Add role management and granular permissions.
-- Add review comments and research activity.
-- Implement source-grounded AI summaries and research gap suggestions.
+## P5 — Collaboration and AI
+
+1. Add complete role and granular permission enforcement.
+2. Add research activity and review comments.
+3. Implement source-grounded paper summarization and gap analysis.
+4. Ensure private resources cannot enter AI context and every claim is attributable to source passages.
+
+## P6 — Quality and Final Validation
+
+1. Add component/API tests for every inventoried control.
+2. Run responsive, accessibility, console/network, and permission testing.
+3. Run API and build suites, then document any remaining known limitations.
