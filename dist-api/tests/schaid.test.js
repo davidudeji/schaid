@@ -76,7 +76,7 @@ test('API Acceptance: default user role can access self-service course and atten
         assert.equal((await api('/admin/courses', { token })).status, 200);
         assert.equal((await api('/student/courses/available', { token })).status, 200);
         assert.equal((await api('/attendance/sessions', { token })).status, 200);
-        assert.equal((await api('/lms/lessons/les_2', { token })).status, 200);
+        assert.equal((await api('/lms/lessons/les_1', { token })).status, 200);
     }
     finally {
         await new Promise((resolve) => server.close(() => resolve()));
@@ -552,7 +552,7 @@ test('Domain geolocation: Haversine distance, geofence matching, and accuracy gu
     const samePoint = haversineDistanceMeters(6.8429, 7.3733, 6.8429, 7.3733);
     assert.equal(samePoint, 0);
     const nearby = haversineDistanceMeters(6.8429, 7.3733, 6.8435, 7.3740);
-    assert.ok(nearby > 70 && nearby < 85, `expected ~78m, got ${nearby}`);
+    assert.ok(nearby > 95 && nearby < 110, `expected ~102m, got ${nearby}`);
     const locations = [
         {
             id: 'loc_1',

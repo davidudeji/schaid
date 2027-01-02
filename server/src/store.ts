@@ -228,6 +228,19 @@ export function getPermissionsForRoles(roleKeys: string[]): string[] {
 export interface SchaidStore {
   users: UserRecord[];
   institutions: InstitutionRecord[];
+  zoteroConnections: Array<{
+    id: string;
+    institutionId: string;
+    userId: string;
+    zoteroUserId: string;
+    apiKey: string;
+    accountName?: string;
+    libraries: Array<{ id: string; name: string; type: 'user' | 'group'; version: number }>;
+    collections: Array<{ key: string; libraryId: string; name: string; parentKey?: string }>;
+    lastSyncedAt?: string;
+    lastSyncStatus: 'CONNECTED' | 'SYNCING' | 'SYNCED' | 'FAILED';
+    lastSyncError?: string;
+  }>;
   memberships: MembershipRecord[];
   invitations: InvitationRecord[];
   passwordResets: PasswordResetRecord[];
@@ -922,6 +935,7 @@ export function createSeededStore(options: { includeSampleData?: boolean } = {})
   const store: SchaidStore = {
     users,
     institutions: [instUnn, instSbs],
+    zoteroConnections: [],
     memberships,
     invitations: [
       {
@@ -1414,6 +1428,7 @@ export function createSeededStore(options: { includeSampleData?: boolean } = {})
       'assessmentComponents',
       'gradeScores',
       'researchProjects',
+      'zoteroConnections',
       'personalTasks',
     ] as const;
     for (const key of emptyCollectionKeys) {

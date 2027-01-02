@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle, FileText, FolderKanban, LockKeyhole,
-  Milestone, Plus, Send, ShieldCheck, StickyNote, Upload, Users, X,
+  Milestone, Plus, Send, ShieldCheck, StickyNote, Upload, Users, X, Search, Trash2, Link2,
 } from 'lucide-react';
 import { apiFetch, ApiClientError, getStoredToken } from '../../lib/api';
 
@@ -29,11 +29,20 @@ interface ResearchProject {
 }
 
 export default function Research() {
-  const [tab, setTab] = useState<'overview' | 'library' | 'references' | 'notes' | 'team' | 'review'>('overview');
+  const [tab, setTab] = useState<'overview' | 'library' | 'references' | 'zotero' | 'notes' | 'team' | 'review'>('overview');
   const [modalOpen, setModalOpen] = useState(false);
+  const [referenceModalOpen, setReferenceModalOpen] = useState(false);
+  const [referenceSearch, setReferenceSearch] = useState('');
   const [style, setStyle] = useState('APA');
   const [notice, setNotice] = useState('');
   const [project, setProject] = useState<ResearchProject | null>(null);
+  const [zoteroStatus, setZoteroStatus] = useState<{
+    connected: boolean;
+    accountName?: string;
+    zoteroUserId?: string;
+    libraries?: Array<{ id: string; name: string }>;
+    lastSyncedAt?: string;
+  }>({ connected: false });
 
   useEffect(() => {
     if (!getStoredToken()) {
@@ -56,6 +65,9 @@ export default function Research() {
           setNotice(error instanceof ApiClientError ? error.message : 'Unable to load research projects.');
         }
       });
+    apiFetch<typeof zoteroStatus>('/research/zotero/status')
+      .then((status) => { if (!cancelled) setZoteroStatus(status); })
+      .catch(() => undefined);
     return () => { cancelled = true; };
   }, []);
 
@@ -118,6 +130,78 @@ export default function Research() {
     }
   }
 
+  async function createReference(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!project) return;
+    const form = new FormData(event.currentTarget);
+    const authors = String(form.get('authors') ?? '').split(',').map((author) => author.trim()).filter(Boolean);
+    const yearValue = String(form.get('year') ?? '').trim();
+    try {
+      const result = await apiFetch<{ reference: ResearchProject['references'][number] }>(
+        `/research/projects/${project.id}/references`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            refType: String(form.get('refType')),
+            title: String(form.get('title')).trim(),
+            authors,
+            year: yearValue ? Number(yearValue) : null,
+            containerTitle: String(form.get('containerTitle') ?? '').trim() || null,
+            doi: String(form.get('doi') ?? '').trim() || null,
+            url: String(form.get('url') ?? '').trim() || null,
+          }),
+        },
+      );
+      setProject((current) => current ? { ...current, references: [result.reference, ...current.references] } : current);
+      setReferenceModalOpen(false);
+      setNotice('Reference added.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to add reference.');
+    }
+  }
+
+  async function deleteReference(referenceId: string) {
+    if (!project || !window.confirm('Delete this reference from the project?')) return;
+    try {
+      await apiFetch<{ removed: boolean }>(`/research/projects/${project.id}/references/${referenceId}`, { method: 'DELETE' });
+      setProject((current) => current ? { ...current, references: current.references.filter((reference) => reference.id !== referenceId) } : current);
+      setNotice('Reference deleted.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to delete reference.');
+    }
+  }
+
+  async function connectZotero(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    try {
+      const status = await apiFetch<typeof zoteroStatus>('/research/zotero/connect', {
+        method: 'POST',
+        body: JSON.stringify({
+          zoteroUserId: String(form.get('zoteroUserId') ?? '').trim(),
+          apiKey: String(form.get('apiKey') ?? '').trim(),
+          accountName: String(form.get('accountName') ?? '').trim() || undefined,
+        }),
+      });
+      setZoteroStatus(status);
+      event.currentTarget.reset();
+      setNotice('Zotero account connected.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to connect Zotero.');
+    }
+  }
+
+  async function disconnectZotero() {
+    if (!window.confirm('Disconnect Zotero from Schaid? Imported references will remain in the project.')) return;
+    try {
+      await apiFetch<{ connected: boolean }>('/research/zotero/disconnect', { method: 'DELETE' });
+      setZoteroStatus({ connected: false });
+      setNotice('Zotero account disconnected.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to disconnect Zotero.');
+    }
+  }
+
   const approvedMilestones = project?.milestones.filter((milestone) => milestone.status === 'APPROVED').length ?? 0;
   const openTasks = project?.tasks.filter((task) => task.status === 'OPEN').length ?? 0;
 
@@ -133,6 +217,7 @@ export default function Research() {
           ['overview', 'Project overview'],
           ['library', 'Paper library'],
           ['references', 'References'],
+          ['zotero', 'Zotero'],
           ['notes', 'Research notes'],
           ['team', 'Team & supervisor'],
           ['review', 'Supervisor review'],
@@ -218,12 +303,21 @@ export default function Research() {
       {tab === 'references' && (
         <section style={{ display: 'grid', gridTemplateColumns: '1.35fr 1fr', gap: 16 }}>
           <article className="foundation-panel" style={{ overflow: 'hidden' }}>
-            <div className="institution-table-head" style={{ gridTemplateColumns: '2fr 1fr 100px' }}><span>Reference</span><span>Type</span><span>State</span></div>
-            {(project?.references ?? []).map((reference) => (
-              <article className="institution-row" key={reference.id} style={{ gridTemplateColumns: '2fr 1fr 100px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
+              <Search size={14} style={{ color: 'var(--text-muted)' }} />
+              <input value={referenceSearch} onChange={(event) => setReferenceSearch(event.target.value)} placeholder="Search references" style={{ flex: 1, height: 34, border: 'none', background: 'transparent', color: 'var(--text-primary)', outline: 'none' }} />
+              <button type="button" className="foundation-primary" onClick={() => setReferenceModalOpen(true)} disabled={!project}><Plus size={13} />Add reference</button>
+            </div>
+            <div className="institution-table-head" style={{ gridTemplateColumns: '2fr 1fr 100px 40px' }}><span>Reference</span><span>Type</span><span>State</span><span /></div>
+            {(project?.references ?? []).filter((reference) => {
+              const query = referenceSearch.trim().toLowerCase();
+              return !query || reference.title.toLowerCase().includes(query) || reference.authors.join(' ').toLowerCase().includes(query) || reference.doi?.toLowerCase().includes(query);
+            }).map((reference) => (
+              <article className="institution-row" key={reference.id} style={{ gridTemplateColumns: '2fr 1fr 100px 40px' }}>
                 <div><strong style={{ color: 'var(--text-primary)' }}>{reference.title}</strong><small style={{ display: 'block', color: 'var(--text-muted)' }}>{reference.authors.join('; ')} · {reference.year ?? 'Year missing'}</small></div>
                 <span>{reference.refType}</span>
                 <span className={`status-badge status-${reference.verificationState === 'CONFIRMED' ? 'active' : 'pending'}`}>{reference.verificationState}</span>
+                <button type="button" className="foundation-secondary" aria-label={`Delete ${reference.title}`} onClick={() => deleteReference(reference.id)}><Trash2 size={13} /></button>
               </article>
             ))}
             {(!project || project.references.length === 0) && (
@@ -240,6 +334,49 @@ export default function Research() {
               </select>
             </label>
             <button type="button" className="foundation-primary" disabled={!project || project.references.length === 0} onClick={generateBibliography}><Send size={14} />Generate {style} bibliography</button>
+          </article>
+        </section>
+      )}
+
+      {tab === 'zotero' && (
+        <section style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+          <article className="foundation-panel" style={{ padding: 16 }}>
+            <p className="overview-eyebrow">Zotero connection</p>
+            <h2 style={{ fontSize: 16, marginBottom: 12 }}>{zoteroStatus.connected ? 'Account connected' : 'Connect your Zotero account'}</h2>
+            {zoteroStatus.connected ? (
+              <div style={{ display: 'grid', gap: 10 }}>
+                <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
+                  {zoteroStatus.accountName || 'Zotero library'} · User {zoteroStatus.zoteroUserId}
+                </p>
+                <p style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+                  Last synchronized: {zoteroStatus.lastSyncedAt ? new Date(zoteroStatus.lastSyncedAt).toLocaleString() : 'Never'}
+                </p>
+                <button type="button" className="foundation-secondary" onClick={disconnectZotero}>Disconnect</button>
+              </div>
+            ) : (
+              <form onSubmit={connectZotero} style={{ display: 'grid', gap: 10 }}>
+                <input name="accountName" placeholder="Account name" style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 12px' }} />
+                <input name="zoteroUserId" required placeholder="Zotero user ID" style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 12px' }} />
+                <input name="apiKey" required type="password" placeholder="Zotero API key" style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 12px' }} />
+                <button type="submit" className="foundation-primary"><Link2 size={14} />Connect Zotero</button>
+              </form>
+            )}
+          </article>
+          <article className="foundation-panel" style={{ padding: 16 }}>
+            <p className="overview-eyebrow">Library import</p>
+            <h2 style={{ fontSize: 16, marginBottom: 10 }}>Accessible libraries</h2>
+            {!zoteroStatus.connected ? (
+              <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Connect Zotero to view and import library references.</p>
+            ) : (
+              <div style={{ display: 'grid', gap: 8 }}>
+                {(zoteroStatus.libraries ?? []).map((library) => (
+                  <div key={library.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', border: '1px solid var(--border)', borderRadius: 10, padding: 12 }}>
+                    <strong style={{ fontSize: 13 }}>{library.name}</strong>
+                    <span className="status-badge status-active">Connected</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </article>
         </section>
       )}
@@ -329,6 +466,22 @@ export default function Research() {
                 ))}
           </article>
         </section>
+      )}
+
+      {referenceModalOpen && (
+        <div className="foundation-modal-backdrop" role="presentation" onMouseDown={() => setReferenceModalOpen(false)}>
+          <form className="foundation-modal" onSubmit={createReference} onMouseDown={(event) => event.stopPropagation()}>
+            <header><div><p>Reference library</p><h2>Add reference</h2></div><button type="button" onClick={() => setReferenceModalOpen(false)} aria-label="Close"><X size={18} /></button></header>
+            <label><span>Reference type</span><select name="refType">{['journal_article','book','chapter','conference_paper','thesis','website','report'].map((type) => <option key={type} value={type}>{type.replaceAll('_', ' ')}</option>)}</select></label>
+            <label><span>Title</span><input name="title" required placeholder="Reference title" /></label>
+            <label><span>Authors</span><input name="authors" placeholder="Separate multiple authors with commas" /></label>
+            <label><span>Publication year</span><input name="year" type="number" min="1000" max="2100" placeholder="2027" /></label>
+            <label><span>Journal or container</span><input name="containerTitle" placeholder="Journal, book, conference, or site" /></label>
+            <label><span>DOI</span><input name="doi" placeholder="10.0000/example" /></label>
+            <label><span>URL</span><input name="url" type="url" placeholder="https://..." /></label>
+            <footer><button type="button" className="foundation-secondary" onClick={() => setReferenceModalOpen(false)}>Cancel</button><button type="submit" className="foundation-primary">Add reference</button></footer>
+          </form>
+        </div>
       )}
 
       {modalOpen && (

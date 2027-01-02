@@ -561,6 +561,57 @@ test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
     });
     assert.equal(dupDoi.status, 409);
 
+    const zoteroConnect = await api('/research/zotero/connect', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({
+        zoteroUserId: '12345',
+        apiKey: 'test-secret-key',
+        accountName: 'Zara Zotero',
+      }),
+    });
+    assert.equal(zoteroConnect.status, 201);
+    assert.equal(zoteroConnect.data.apiKey, undefined);
+
+    const zoteroStatus = await api('/research/zotero/status', { token: studentToken });
+    assert.equal(zoteroStatus.status, 200);
+    assert.equal(zoteroStatus.data.connected, true);
+
+    const zoteroImport = await api('/research/projects/proj_1/zotero/import', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({
+        references: [{
+          itemKey: 'ZOTERO1',
+          refType: 'journal_article',
+          title: 'Zotero Imported Reference',
+          authors: ['A. Researcher'],
+          year: 2026,
+          containerTitle: 'Research Journal',
+          doi: '10.0000/zotero.2026.1',
+        }],
+      }),
+    });
+    assert.equal(zoteroImport.status, 201);
+    assert.equal(zoteroImport.data.imported, 1);
+
+    const duplicateZoteroImport = await api('/research/projects/proj_1/zotero/import', {
+      method: 'POST',
+      token: studentToken,
+      body: JSON.stringify({
+        references: [{
+          itemKey: 'ZOTERO2',
+          refType: 'journal_article',
+          title: 'Duplicate Zotero Reference',
+          authors: ['A. Researcher'],
+          year: 2026,
+          doi: '10.0000/zotero.2026.1',
+        }],
+      }),
+    });
+    assert.equal(duplicateZoteroImport.status, 201);
+    assert.equal(duplicateZoteroImport.data.duplicates, 1);
+
     // Research project management and owner-controlled team membership
     const updateProject = await api('/research/projects/proj_1', {
       method: 'PATCH',

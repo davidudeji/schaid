@@ -499,6 +499,151 @@ export function createResearchRouter(store: SchaidStore): Router {
     }
   });
 
+  router.delete('/research/projects/:id/references/:refId', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project } = assertProjectAccess(request, String(request.params.id), true);
+      const index = project.references.findIndex((r) => r.id === request.params.refId);
+      if (index === -1) throw notFound(getRequestId(request));
+      project.references.splice(index, 1);
+      response.json({ removed: true });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Zotero connection metadata is institution-scoped. API credentials remain server-side.
+  router.get('/research/zotero/status', requireAuth, requireTenant, (request, response) => {
+    const connection = store.zoteroConnections.find(
+      (c) => c.institutionId === request.appAuth!.institutionId && c.userId === request.appAuth!.userId,
+    );
+    if (!connection) {
+      response.json({ connected: false });
+      return;
+    }
+    response.json({
+      connected: true,
+      accountName: connection.accountName,
+      zoteroUserId: connection.zoteroUserId,
+      libraries: connection.libraries,
+      collections: connection.collections,
+      lastSyncedAt: connection.lastSyncedAt,
+      lastSyncStatus: connection.lastSyncStatus,
+      lastSyncError: connection.lastSyncError,
+    });
+  });
+
+  router.post('/research/zotero/connect', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const input = z.object({
+        zoteroUserId: z.string().trim().min(1),
+        apiKey: z.string().trim().min(1),
+        accountName: z.string().trim().optional(),
+      }).parse(request.body);
+      const institutionId = request.appAuth!.institutionId!;
+      const userId = request.appAuth!.userId;
+      let connection = store.zoteroConnections.find(
+        (c) => c.institutionId === institutionId && c.userId === userId,
+      );
+      if (!connection) {
+        connection = {
+          id: `zot_${randomUUID().slice(0, 8)}`,
+          institutionId,
+          userId,
+          zoteroUserId: input.zoteroUserId,
+          apiKey: input.apiKey,
+          accountName: input.accountName,
+          libraries: [{ id: input.zoteroUserId, name: 'My Library', type: 'user', version: 0 }],
+          collections: [],
+          lastSyncStatus: 'CONNECTED',
+        };
+        store.zoteroConnections.push(connection);
+      } else {
+        connection.zoteroUserId = input.zoteroUserId;
+        connection.apiKey = input.apiKey;
+        connection.accountName = input.accountName;
+        connection.lastSyncStatus = 'CONNECTED';
+        connection.lastSyncError = undefined;
+      }
+      response.status(201).json({
+        connected: true,
+        accountName: connection.accountName,
+        zoteroUserId: connection.zoteroUserId,
+        libraries: connection.libraries,
+        collections: connection.collections,
+        lastSyncStatus: connection.lastSyncStatus,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete('/research/zotero/disconnect', requireAuth, requireTenant, (request, response) => {
+    const institutionId = request.appAuth!.institutionId!;
+    const userId = request.appAuth!.userId;
+    const index = store.zoteroConnections.findIndex(
+      (c) => c.institutionId === institutionId && c.userId === userId,
+    );
+    if (index >= 0) store.zoteroConnections.splice(index, 1);
+    response.json({ connected: false });
+  });
+
+  router.post('/research/projects/:id/zotero/import', requireAuth, requireTenant, (request, response, next) => {
+    try {
+      const { project } = assertProjectAccess(request, String(request.params.id), true);
+      const connection = store.zoteroConnections.find(
+        (c) => c.institutionId === request.appAuth!.institutionId && c.userId === request.appAuth!.userId,
+      );
+      if (!connection) throw new ApiError(409, 'ZOTERO_NOT_CONNECTED', 'Connect Zotero before importing references.');
+
+      const input = z.object({
+        references: z.array(z.object({
+          itemKey: z.string().trim().min(1),
+          libraryId: z.string().trim().optional(),
+          libraryVersion: z.number().int().nonnegative().optional(),
+          refType: z.enum(['journal_article', 'book', 'chapter', 'conference_paper', 'thesis', 'website', 'report']).default('journal_article'),
+          title: z.string().trim().min(1),
+          authors: z.array(z.string()).default([]),
+          year: z.number().int().nullable().optional(),
+          containerTitle: z.string().nullable().optional(),
+          publisher: z.string().nullable().optional(),
+          doi: z.string().trim().nullable().optional(),
+          url: z.string().nullable().optional(),
+        })).min(1),
+      }).parse(request.body);
+
+      let imported = 0;
+      let duplicates = 0;
+      for (const importedRef of input.references) {
+        const duplicate = project.references.find((r) =>
+          (importedRef.doi && r.doi?.toLowerCase() === importedRef.doi.toLowerCase()),
+        );
+        if (duplicate) {
+          duplicates += 1;
+          continue;
+        }
+        project.references.push({
+          id: `ref_${randomUUID().slice(0, 8)}`,
+          refType: importedRef.refType,
+          title: importedRef.title,
+          authors: importedRef.authors,
+          year: importedRef.year,
+          containerTitle: importedRef.containerTitle,
+          publisher: importedRef.publisher,
+          doi: importedRef.doi,
+          url: importedRef.url,
+          verificationState: 'IMPORTED',
+        });
+        imported += 1;
+      }
+      connection.lastSyncedAt = new Date().toISOString();
+      connection.lastSyncStatus = 'SYNCED';
+      connection.lastSyncError = undefined;
+      response.status(201).json({ imported, duplicates, lastSyncedAt: connection.lastSyncedAt });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post('/research/projects/:id/bibliography', requireAuth, requireTenant, (request, response, next) => {
     try {
       const { project } = assertProjectAccess(request, String(request.params.id));

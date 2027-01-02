@@ -4,7 +4,7 @@ export const DEFAULT_ATTENDANCE_POLICY = {
     requireHighAccuracy: false,
     maxAccuracyMeters: 150,
     defaultRadiusMeters: 150,
-    staffLateGraceMinutes: 0,
+    staffLateGraceMinutes: 15,
     studentLateGraceMinutes: 15,
     earlyDepartureGraceMinutes: 0,
     defaultBreakMinutes: 60,
