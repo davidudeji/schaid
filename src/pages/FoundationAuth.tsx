@@ -12,7 +12,6 @@ import schaidLogo from '../assets/schaid.png';
 const demoPassword = 'SchaidDemo2026!';
 const demoAccounts = [
   { role: 'Platform administrator', email: 'super@schaid.org' },
-  { role: 'Institution administrator', email: 'admin@unn.edu' },
   { role: 'Department administrator', email: 'department.admin@unn.edu' },
   { role: 'Lecturer', email: 'lecturer@unn.edu' },
   { role: 'Basic user', email: 'user@unn.edu' },
@@ -56,8 +55,8 @@ function AuthLayout({ children, aside }: { children: React.ReactNode; aside?: Re
 export function Login() {
   const navigate = useNavigate();
   const { login } = useAuth();
-  const [email, setEmail] = useState('admin@unn.edu');
-  const [password, setPassword] = useState(demoPassword);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
