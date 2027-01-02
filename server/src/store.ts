@@ -233,7 +233,7 @@ export interface SchaidStore {
     institutionId: string;
     userId: string;
     zoteroUserId: string;
-    apiKey: string;
+    credentialDigest?: string;
     accountName?: string;
     libraries: Array<{ id: string; name: string; type: 'user' | 'group'; version: number }>;
     collections: Array<{ key: string; libraryId: string; name: string; parentKey?: string }>;
@@ -769,6 +769,14 @@ export interface SchaidStore {
       doi?: string | null;
       url?: string | null;
       verificationState: 'UNCONFIRMED' | 'CONFIRMED' | 'IMPORTED';
+      provenance?: {
+        sourceProvider: 'MANUAL' | 'ZOTERO';
+        externalLibraryId?: string;
+        externalItemId?: string;
+        importedAt?: string;
+        lastSyncedAt?: string;
+        libraryVersion?: number;
+      };
     }>;
   }>;
   personalTasks: Array<{

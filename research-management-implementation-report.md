@@ -1,54 +1,66 @@
 # Research Management Implementation Report
 
-## Delivered
+## Delivered in this implementation pass
 
-- Added a Zotero view to the Research workspace.
-- Added manual reference creation, search, and deletion to the Reference Library.
-- Added server endpoints for Zotero connection status, connect, disconnect, and project reference import.
-- Added Zotero duplicate prevention for imported DOIs.
-- Added API credentials to server-side in-memory connection state only; credential values are not returned to the frontend.
-- Added API acceptance coverage for Zotero connect, status, import, and DOI duplicate prevention.
-- Produced the mandatory research audit and implementation planning documents.
+- Added project selection across visible research projects.
+- Added project edit/status settings and confirmed archive actions.
+- Added reference edit and delete controls with complete modal fields.
+- Added team member add/remove controls.
+- Added supervisor assignment controls.
+- Added milestone creation and approve/request-changes controls.
+- Added note edit, delete, and Markdown export controls.
+- Added optimistic note update handling through the existing versioned PATCH API.
+- Added paper Open/preview behavior using signed file URLs and extracted text.
+- Disabled the unverified Zotero connection form and clearly marked live OAuth/Web API connection as unavailable.
+- Added Zotero reference provenance fields.
+- Added item-key, DOI, and normalized metadata duplicate matching.
+- Added manual-reference provenance.
+- Added research note DELETE API support.
 
-## Existing Components Reused
+## Existing functionality preserved
 
-- Existing React foundation panels, tables, modals, badges, and navigation styles.
-- Existing Express authentication and tenant middleware.
-- Existing research project store and project access checks.
-- Existing Zod validation and citation formatting domain rules.
-- Existing notification and membership infrastructure.
+- Existing project, member, supervisor, milestone, paper, reference, note, bibliography, and Zotero import routes.
+- Existing tenant and project-access enforcement.
+- Existing owner-only team management and project archive rules.
+- Existing active-supervisor milestone review enforcement.
+- Existing citation formatting and private-note behavior.
 
-## Database / State
+## Components reused
 
-- No Prisma schema migration was added.
-- Zotero connection metadata was added to the existing in-memory `SchaidStore`.
-- Zotero credentials and library metadata remain demo/MVP in-memory state and are reset when the server restarts.
+- Existing Schaid foundation panels, tables, modals, badges, and toolbar styles.
+- Existing `apiFetch` and `ApiClientError`.
+- Existing signed file URL infrastructure.
+- Existing Express/Zod authorization and validation patterns.
 
-## API Endpoints Added
+## API changes
 
-- `GET /research/zotero/status`
-- `POST /research/zotero/connect`
-- `DELETE /research/zotero/disconnect`
-- `POST /research/projects/:id/zotero/import`
-- `DELETE /research/projects/:id/references/:refId`
+- Added `DELETE /research/projects/:id/notes/:noteId`.
+- Added `PATCH /research/projects/:id/members/:membershipId` for owner-controlled role changes.
+- Restricted project settings updates to project owners.
+- Expanded Zotero import duplicate detection and provenance metadata.
+- Added provenance to manually-created references.
+- Replaced Zotero plaintext API-key storage with a server-side credential digest.
 
-## UI Changes
+## UI changes
 
-- [Research.tsx](/workspaces/schaid/src/pages/research/Research.tsx)
-- Added Zotero navigation.
-- Added connection form and status display.
-- Added reference search and add/delete actions.
+- Updated [Research.tsx](/workspaces/schaid/src/pages/research/Research.tsx) with project switching and mutation workflows.
+- Added owner-gated project and team controls.
+- Added supervisor and milestone workflow controls.
+- Added note lifecycle controls and Markdown export.
+- Added reference edit/delete controls.
+- Added paper preview.
 
-## Tests
+## Validation
 
-- `npm run test:api`: 16 tests passed.
-- `npm run build`: TypeScript and Vite production build passed.
-- `npm run build:api`: API TypeScript build passed.
+- `npm run test:api`: 17 tests passed.
+- `npm run build:api`: passed.
+- `npm run build`: passed.
 
-## Known Limitations
+## Known limitations
 
-- Live Zotero OAuth 1.0a authorization and Zotero Web API v3 item/collection retrieval are not implemented.
-- The import endpoint accepts validated Zotero-shaped reference payloads but does not fetch Zotero remotely.
-- PDF opening/annotations, literature review matrices, AI assistant, full project editing, and project switching remain outstanding.
-- Research data uses the in-memory demo store and is not persisted to Prisma/Postgres.
-- The PDF Open control remains disabled until a PDF file retrieval and viewer route exists.
+- No Prisma research migration or restart-persistent repository was added.
+- Zotero OAuth, live library/collection retrieval, pagination, sync jobs, cancellation, and retry history remain unimplemented.
+- Live Zotero API-key connection was deliberately disabled to avoid a false or insecure integration.
+- Paper preview uses signed file metadata and extracted text, not a full PDF.js reader.
+- Literature review matrices, CSV/XLSX export, structured citations, and source-grounded AI are not implemented.
+- Database constraints and normalized collections/tags/annotations still require a persistence migration.

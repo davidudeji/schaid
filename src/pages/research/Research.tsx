@@ -14,7 +14,12 @@ interface ResearchProject {
   supervisors: Array<{ membershipId: string; startsAt: string; endsAt?: string }>;
   milestones: Array<{ id: string; title: string; dueDate: string; status: string; reviewComment?: string }>;
   tasks: Array<{ id: string; title: string; status: string }>;
-  papers: Array<{ id: string; title: string; readingStatus: string }>;
+  papers: Array<{
+    id: string;
+    title: string;
+    readingStatus: string;
+    versions?: Array<{ id: string; versionNumber: number; fileId: string; checksumSha: string }>;
+  }>;
   notes: Array<{ id: string; title: string; content: string; isPrivate: boolean; version: number; updatedAt: string }>;
   references: Array<{
     id: string;
@@ -24,7 +29,19 @@ interface ResearchProject {
     year?: number | null;
     containerTitle?: string | null;
     doi?: string | null;
+    publisher?: string | null;
+    url?: string | null;
+    volume?: string | null;
+    issue?: string | null;
+    pages?: string | null;
     verificationState: 'UNCONFIRMED' | 'CONFIRMED' | 'IMPORTED';
+    provenance?: {
+      sourceProvider: 'MANUAL' | 'ZOTERO';
+      externalLibraryId?: string;
+      externalItemId?: string;
+      importedAt?: string;
+      lastSyncedAt?: string;
+    };
   }>;
 }
 
@@ -32,10 +49,18 @@ export default function Research() {
   const [tab, setTab] = useState<'overview' | 'library' | 'references' | 'zotero' | 'notes' | 'team' | 'review'>('overview');
   const [modalOpen, setModalOpen] = useState(false);
   const [referenceModalOpen, setReferenceModalOpen] = useState(false);
+  const [referenceEditId, setReferenceEditId] = useState('');
+  const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
+  const [milestoneModalOpen, setMilestoneModalOpen] = useState(false);
+  const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [supervisorModalOpen, setSupervisorModalOpen] = useState(false);
+  const [editingNoteId, setEditingNoteId] = useState('');
+  const [paperPreview, setPaperPreview] = useState<{ title: string; contentText: string; fileName: string } | null>(null);
   const [referenceSearch, setReferenceSearch] = useState('');
   const [style, setStyle] = useState('APA');
   const [notice, setNotice] = useState('');
   const [project, setProject] = useState<ResearchProject | null>(null);
+  const [projects, setProjects] = useState<ResearchProject[]>([]);
   const [zoteroStatus, setZoteroStatus] = useState<{
     connected: boolean;
     accountName?: string;
@@ -53,6 +78,7 @@ export default function Research() {
     apiFetch<{ items: ResearchProject[] }>('/research/projects')
       .then(async ({ items }) => {
         if (cancelled) return;
+        setProjects(items);
         if (items.length > 0) {
           const detail = await apiFetch<{ project: ResearchProject }>(`/research/projects/${items[0].id}`);
           if (!cancelled) setProject(detail.project);
@@ -70,6 +96,52 @@ export default function Research() {
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, []);
+
+  async function loadProject(projectId: string) {
+    if (!projectId) return;
+    try {
+      const detail = await apiFetch<{ project: ResearchProject }>(`/research/projects/${projectId}`);
+      setProject(detail.project);
+      setNotice('');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to load the selected project.');
+    }
+  }
+
+  async function updateProject(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!project) return;
+    const form = new FormData(event.currentTarget);
+    try {
+      const result = await apiFetch<{ project: ResearchProject }>(`/research/projects/${project.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: String(form.get('title') ?? '').trim(),
+          description: String(form.get('description') ?? '').trim(),
+          status: String(form.get('status')),
+        }),
+      });
+      setProject(result.project);
+      setProjects((list) => list.map((item) => item.id === result.project.id ? result.project : item));
+      setProjectSettingsOpen(false);
+      setNotice('Project settings saved.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to update project.');
+    }
+  }
+
+  async function archiveProject() {
+    if (!project || !window.confirm(`Archive "${project.title}"? It will remain available as archived.`)) return;
+    try {
+      const result = await apiFetch<{ project: ResearchProject }>(`/research/projects/${project.id}`, { method: 'DELETE' });
+      setProject(result.project);
+      setProjects((list) => list.map((item) => item.id === result.project.id ? result.project : item));
+      setProjectSettingsOpen(false);
+      setNotice('Project archived.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to archive project.');
+    }
+  }
 
   async function generateBibliography() {
     if (!project) {
@@ -104,10 +176,57 @@ export default function Research() {
       });
       setProject(result.project);
       setModalOpen(false);
+      setProjects((list) => [result.project, ...list.filter((item) => item.id !== result.project.id)]);
       setNotice(`Project "${title}" created.`);
     } catch (error) {
       setNotice(error instanceof ApiClientError ? error.message : 'Unable to create research project.');
     }
+  }
+
+  async function saveEditedNote(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!project || !editingNoteId) return;
+    const form = new FormData(event.currentTarget);
+    const content = String(form.get('content') ?? '').trim();
+    const note = project.notes.find((item) => item.id === editingNoteId);
+    if (!note) return;
+    try {
+      const result = await apiFetch<{ note: ResearchProject['notes'][number] }>(
+        `/research/projects/${project.id}/notes/${editingNoteId}`,
+        { method: 'PATCH', body: JSON.stringify({ content, expectedVersion: note.version }) },
+      );
+      setProject((current) => current ? {
+        ...current,
+        notes: current.notes.map((item) => item.id === result.note.id ? result.note : item),
+      } : current);
+      setEditingNoteId('');
+      setNotice('Research note updated.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to update research note.');
+    }
+  }
+
+  async function deleteNote(noteId: string) {
+    if (!project || !window.confirm('Delete this research note?')) return;
+    try {
+      await apiFetch<{ removed: boolean }>(`/research/projects/${project.id}/notes/${noteId}`, { method: 'DELETE' });
+      setProject((current) => current ? { ...current, notes: current.notes.filter((note) => note.id !== noteId) } : current);
+      setNotice('Research note deleted.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to delete research note.');
+    }
+  }
+
+  function exportNotes() {
+    if (!project) return;
+    const text = project.notes.map((note) => `# ${note.title}\n\n${note.content}`).join('\n\n---\n\n');
+    const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${project.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-notes.md`;
+    anchor.click();
+    URL.revokeObjectURL(url);
   }
 
   async function createNote(event: React.FormEvent<HTMLFormElement>) {
@@ -160,6 +279,42 @@ export default function Research() {
     }
   }
 
+  async function editReference(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!project || !referenceEditId) return;
+    const form = new FormData(event.currentTarget);
+    try {
+      const result = await apiFetch<{ reference: ResearchProject['references'][number] }>(
+        `/research/projects/${project.id}/references/${referenceEditId}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            refType: String(form.get('refType') ?? ''),
+            title: String(form.get('title') ?? '').trim(),
+            authors: String(form.get('authors') ?? '').split(',').map((author) => author.trim()).filter(Boolean),
+            year: String(form.get('year') ?? '').trim() ? Number(form.get('year')) : null,
+            containerTitle: String(form.get('containerTitle') ?? '').trim() || null,
+            publisher: String(form.get('publisher') ?? '').trim() || null,
+            volume: String(form.get('volume') ?? '').trim() || null,
+            issue: String(form.get('issue') ?? '').trim() || null,
+            pages: String(form.get('pages') ?? '').trim() || null,
+            doi: String(form.get('doi') ?? '').trim() || null,
+            url: String(form.get('url') ?? '').trim() || null,
+          }),
+        },
+      );
+      setProject((current) => current ? {
+        ...current,
+        references: current.references.map((reference) => reference.id === result.reference.id ? result.reference : reference),
+      } : current);
+      setReferenceEditId('');
+      setReferenceModalOpen(false);
+      setNotice('Reference updated.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to update reference.');
+    }
+  }
+
   async function deleteReference(referenceId: string) {
     if (!project || !window.confirm('Delete this reference from the project?')) return;
     try {
@@ -171,23 +326,134 @@ export default function Research() {
     }
   }
 
-  async function connectZotero(event: React.FormEvent<HTMLFormElement>) {
+  async function addTeamMember(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!project) return;
     const form = new FormData(event.currentTarget);
     try {
-      const status = await apiFetch<typeof zoteroStatus>('/research/zotero/connect', {
-        method: 'POST',
-        body: JSON.stringify({
-          zoteroUserId: String(form.get('zoteroUserId') ?? '').trim(),
-          apiKey: String(form.get('apiKey') ?? '').trim(),
-          accountName: String(form.get('accountName') ?? '').trim() || undefined,
-        }),
-      });
-      setZoteroStatus(status);
-      event.currentTarget.reset();
-      setNotice('Zotero account connected.');
+      const result = await apiFetch<{ member: ResearchProject['members'][number] }>(
+        `/research/projects/${project.id}/members`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            membershipId: String(form.get('membershipId') ?? '').trim(),
+            role: String(form.get('role') ?? 'CONTRIBUTOR'),
+          }),
+        },
+      );
+      setProject((current) => current ? { ...current, members: [...current.members, result.member] } : current);
+      setTeamModalOpen(false);
+      setNotice('Team member added.');
     } catch (error) {
-      setNotice(error instanceof ApiClientError ? error.message : 'Unable to connect Zotero.');
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to add team member.');
+    }
+  }
+
+  async function updateTeamRole(membershipId: string, role: 'CONTRIBUTOR' | 'VIEWER') {
+    if (!project) return;
+    try {
+      const result = await apiFetch<{ member: ResearchProject['members'][number] }>(
+        `/research/projects/${project.id}/members/${membershipId}`,
+        { method: 'PATCH', body: JSON.stringify({ role }) },
+      );
+      setProject((current) => current ? {
+        ...current,
+        members: current.members.map((member) => member.membershipId === membershipId ? result.member : member),
+      } : current);
+      setNotice('Team member role updated.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to update team member role.');
+    }
+  }
+
+  async function removeTeamMember(membershipId: string) {
+    if (!project || !window.confirm('Remove this team member from the project?')) return;
+    try {
+      await apiFetch<{ removed: boolean }>(`/research/projects/${project.id}/members/${membershipId}`, { method: 'DELETE' });
+      setProject((current) => current ? { ...current, members: current.members.filter((member) => member.membershipId !== membershipId) } : current);
+      setNotice('Team member removed.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to remove team member.');
+    }
+  }
+
+  async function assignSupervisor(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!project) return;
+    const form = new FormData(event.currentTarget);
+    try {
+      const result = await apiFetch<{ supervisor: ResearchProject['supervisors'][number] }>(
+        `/research/projects/${project.id}/supervisor`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            membershipId: String(form.get('membershipId') ?? '').trim(),
+            startsAt: String(form.get('startsAt') ?? '').trim(),
+            endsAt: String(form.get('endsAt') ?? '').trim() || undefined,
+          }),
+        },
+      );
+      setProject((current) => current ? { ...current, supervisors: [result.supervisor] } : current);
+      setSupervisorModalOpen(false);
+      setNotice('Supervisor assigned.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to assign supervisor.');
+    }
+  }
+
+  async function createMilestone(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!project) return;
+    const form = new FormData(event.currentTarget);
+    try {
+      const result = await apiFetch<{ milestone: ResearchProject['milestones'][number] }>(
+        `/research/projects/${project.id}/milestones`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            title: String(form.get('title') ?? '').trim(),
+            dueDate: String(form.get('dueDate') ?? '').trim(),
+          }),
+        },
+      );
+      setProject((current) => current ? { ...current, milestones: [...current.milestones, result.milestone] } : current);
+      setMilestoneModalOpen(false);
+      setNotice('Milestone created.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to create milestone.');
+    }
+  }
+
+  async function reviewMilestone(milestoneId: string, outcome: 'APPROVED' | 'CHANGES_REQUESTED') {
+    if (!project) return;
+    const comment = window.prompt(outcome === 'APPROVED' ? 'Optional approval comment' : 'Describe the changes required');
+    try {
+      const result = await apiFetch<{ milestone: ResearchProject['milestones'][number] }>(
+        `/research/projects/${project.id}/milestones/${milestoneId}/review`,
+        { method: 'POST', body: JSON.stringify({ outcome, comment: comment?.trim() || undefined }) },
+      );
+      setProject((current) => current ? {
+        ...current,
+        milestones: current.milestones.map((milestone) => milestone.id === milestoneId ? result.milestone : milestone),
+      } : current);
+      setNotice(outcome === 'APPROVED' ? 'Milestone approved.' : 'Changes requested.');
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to review milestone.');
+    }
+  }
+
+  async function openPaper(paper: ResearchProject['papers'][number]) {
+    const fileId = paper.versions?.[0]?.fileId;
+    if (!fileId) {
+      setNotice('This paper has no accessible file version.');
+      return;
+    }
+    try {
+      const signed = await apiFetch<{ url: string }>(`/files/${fileId}/signed-url`);
+      const download = await apiFetch<{ fileName: string; mimeType: string; contentText: string }>(signed.url);
+      setPaperPreview({ title: paper.title, contentText: download.contentText, fileName: download.fileName });
+    } catch (error) {
+      setNotice(error instanceof ApiClientError ? error.message : 'Unable to open paper.');
     }
   }
 
@@ -208,8 +474,19 @@ export default function Research() {
   return (
     <main className="foundation-page">
       <header className="foundation-header">
-        <div><p>Private project workspace</p><h1>Research workspace</h1></div>
-        <button className="foundation-primary" type="button" onClick={() => setModalOpen(true)}><Plus size={15} /> New project</button>
+        <div>
+          <p>Private project workspace</p>
+          <h1>Research workspace</h1>
+          {projects.length > 0 && (
+            <select aria-label="Select research project" value={project?.id ?? ''} onChange={(event) => loadProject(event.target.value)} style={{ marginTop: 8, height: 36, minWidth: 220, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 10px' }}>
+              {projects.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+            </select>
+          )}
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {project && <button className="foundation-secondary" type="button" onClick={() => setProjectSettingsOpen(true)}>Project settings</button>}
+          <button className="foundation-primary" type="button" onClick={() => setModalOpen(true)}><Plus size={15} /> New project</button>
+        </div>
       </header>
 
       <nav className="foundation-toolbar" aria-label="Research views">
@@ -261,7 +538,15 @@ export default function Research() {
                     : project.milestones.map((milestone) => (
                         <div key={milestone.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
                           <strong style={{ color: 'var(--text-primary)', fontSize: 12 }}>{milestone.title}</strong>
-                          <span className="status-badge status-pending">{milestone.status}</span>
+                          <div style={{ display: 'grid', gap: 6, justifyItems: 'end' }}>
+                            <span className="status-badge status-pending">{milestone.status}</span>
+                            {project?.supervisors.length ? (
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                <button type="button" className="foundation-secondary" onClick={() => reviewMilestone(milestone.id, 'APPROVED')}>Approve</button>
+                                <button type="button" className="foundation-secondary" onClick={() => reviewMilestone(milestone.id, 'CHANGES_REQUESTED')}>Changes</button>
+                              </div>
+                            ) : null}
+                          </div>
                         </div>
                       ))}
                 </div>
@@ -291,7 +576,7 @@ export default function Research() {
             <article className="institution-row" key={paper.id} style={{ gridTemplateColumns: '2fr 120px 100px' }}>
               <div className="institution-name"><span><FileText size={16} /></span><div><strong>{paper.title}</strong><small>Project library</small></div></div>
               <span className="status-badge status-pending">{paper.readingStatus}</span>
-              <button type="button" className="foundation-secondary" disabled><Upload size={13} />Open</button>
+              <button type="button" className="foundation-secondary" onClick={() => openPaper(paper)}><Upload size={13} />Open</button>
             </article>
           ))}
           {(!project || project.papers.length === 0) && (
@@ -306,18 +591,21 @@ export default function Research() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
               <Search size={14} style={{ color: 'var(--text-muted)' }} />
               <input value={referenceSearch} onChange={(event) => setReferenceSearch(event.target.value)} placeholder="Search references" style={{ flex: 1, height: 34, border: 'none', background: 'transparent', color: 'var(--text-primary)', outline: 'none' }} />
-              <button type="button" className="foundation-primary" onClick={() => setReferenceModalOpen(true)} disabled={!project}><Plus size={13} />Add reference</button>
+              <button type="button" className="foundation-primary" onClick={() => { setReferenceEditId(''); setReferenceModalOpen(true); }} disabled={!project}><Plus size={13} />Add reference</button>
             </div>
-            <div className="institution-table-head" style={{ gridTemplateColumns: '2fr 1fr 100px 40px' }}><span>Reference</span><span>Type</span><span>State</span><span /></div>
+            <div className="institution-table-head" style={{ gridTemplateColumns: '2fr 1fr 100px 84px' }}><span>Reference</span><span>Type</span><span>State</span><span /></div>
             {(project?.references ?? []).filter((reference) => {
               const query = referenceSearch.trim().toLowerCase();
               return !query || reference.title.toLowerCase().includes(query) || reference.authors.join(' ').toLowerCase().includes(query) || reference.doi?.toLowerCase().includes(query);
             }).map((reference) => (
-              <article className="institution-row" key={reference.id} style={{ gridTemplateColumns: '2fr 1fr 100px 40px' }}>
-                <div><strong style={{ color: 'var(--text-primary)' }}>{reference.title}</strong><small style={{ display: 'block', color: 'var(--text-muted)' }}>{reference.authors.join('; ')} · {reference.year ?? 'Year missing'}</small></div>
+              <article className="institution-row" key={reference.id} style={{ gridTemplateColumns: '2fr 1fr 100px 84px' }}>
+                <div><strong style={{ color: 'var(--text-primary)' }}>{reference.title}</strong><small style={{ display: 'block', color: 'var(--text-muted)' }}>{reference.authors.join('; ')} · {reference.year ?? 'Year missing'} · {reference.provenance?.sourceProvider ?? 'MANUAL'}</small></div>
                 <span>{reference.refType}</span>
                 <span className={`status-badge status-${reference.verificationState === 'CONFIRMED' ? 'active' : 'pending'}`}>{reference.verificationState}</span>
-                <button type="button" className="foundation-secondary" aria-label={`Delete ${reference.title}`} onClick={() => deleteReference(reference.id)}><Trash2 size={13} /></button>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button type="button" className="foundation-secondary" aria-label={`Edit ${reference.title}`} onClick={() => { setReferenceEditId(reference.id); setReferenceModalOpen(true); }}>Edit</button>
+                  <button type="button" className="foundation-secondary" aria-label={`Delete ${reference.title}`} onClick={() => deleteReference(reference.id)}><Trash2 size={13} /></button>
+                </div>
               </article>
             ))}
             {(!project || project.references.length === 0) && (
@@ -354,12 +642,10 @@ export default function Research() {
                 <button type="button" className="foundation-secondary" onClick={disconnectZotero}>Disconnect</button>
               </div>
             ) : (
-              <form onSubmit={connectZotero} style={{ display: 'grid', gap: 10 }}>
-                <input name="accountName" placeholder="Account name" style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 12px' }} />
-                <input name="zoteroUserId" required placeholder="Zotero user ID" style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 12px' }} />
-                <input name="apiKey" required type="password" placeholder="Zotero API key" style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 12px' }} />
-                <button type="submit" className="foundation-primary"><Link2 size={14} />Connect Zotero</button>
-              </form>
+              <div style={{ display: 'grid', gap: 10 }}>
+                <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Live Zotero OAuth/Web API connection is not available yet. API credentials are not requested or stored by this interface.</p>
+                <button type="button" className="foundation-secondary" disabled><Link2 size={14} />Connect unavailable</button>
+              </div>
             )}
           </article>
           <article className="foundation-panel" style={{ padding: 16 }}>
@@ -393,13 +679,22 @@ export default function Research() {
             <button type="submit" className="foundation-primary" disabled={!project}><StickyNote size={14} />Save note</button>
           </form>
           <div className="foundation-panel" style={{ padding: 16, display: 'grid', gap: 10 }}>
+            {project && project.notes.length > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button type="button" className="foundation-secondary" onClick={exportNotes}>Export Markdown</button>
+              </div>
+            )}
             {(project?.notes ?? []).length === 0 ? (
               <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>No research notes yet.</p>
             ) : (project?.notes ?? []).map((note) => (
               <article key={note.id} style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                   <strong>{note.title}</strong>
-                  <span className="status-badge status-pending">{note.isPrivate ? 'Private' : 'Shared'}</span>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <span className="status-badge status-pending">{note.isPrivate ? 'Private' : 'Shared'}</span>
+                    <button type="button" className="foundation-secondary" onClick={() => setEditingNoteId(note.id)}>Edit</button>
+                    <button type="button" className="foundation-secondary" onClick={() => deleteNote(note.id)}><Trash2 size={13} /></button>
+                  </div>
                 </div>
                 <p style={{ margin: '8px 0 0', color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', fontSize: 13 }}>{note.content}</p>
               </article>
@@ -415,7 +710,11 @@ export default function Research() {
               <p className="overview-eyebrow">Project access</p>
               <h2 style={{ margin: 0, fontSize: 16 }}>{project?.title ?? 'Research project'}</h2>
             </div>
-            <Users size={18} style={{ color: 'var(--text-muted)' }} />
+            <div style={{ display: 'flex', gap: 8 }}>
+              {project && <button type="button" className="foundation-secondary" onClick={() => setTeamModalOpen(true)}>Add member</button>}
+              {project && <button type="button" className="foundation-secondary" onClick={() => setSupervisorModalOpen(true)}>Assign supervisor</button>}
+              <Users size={18} style={{ color: 'var(--text-muted)' }} />
+            </div>
           </div>
           {!project && <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>Create a project to manage its team.</p>}
           {(project?.members ?? []).length === 0 && project && (
@@ -424,7 +723,24 @@ export default function Research() {
           {(project?.members ?? []).map((member) => (
             <article key={member.membershipId} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 12, display: 'flex', justifyContent: 'space-between', gap: 12 }}>
               <strong style={{ fontSize: 13 }}>{member.membershipId}</strong>
-              <span className={`status-badge status-${member.role === 'OWNER' ? 'active' : 'pending'}`}>{member.role}</span>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                {member.role === 'OWNER' ? (
+                  <span className="status-badge status-active">OWNER</span>
+                ) : (
+                  <>
+                    <select
+                      aria-label={`Role for ${member.membershipId}`}
+                      value={member.role}
+                      onChange={(event) => updateTeamRole(member.membershipId, event.target.value as 'CONTRIBUTOR' | 'VIEWER')}
+                      style={{ height: 34, borderRadius: 8, border: '1px solid var(--border-medium)', background: 'var(--bg-elevated)', color: 'var(--text-primary)', padding: '0 8px' }}
+                    >
+                      <option value="CONTRIBUTOR">CONTRIBUTOR</option>
+                      <option value="VIEWER">VIEWER</option>
+                    </select>
+                    <button type="button" className="foundation-secondary" onClick={() => removeTeamMember(member.membershipId)}>Remove</button>
+                  </>
+                )}
+              </div>
             </article>
           ))}
           <article style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 12 }}>
@@ -455,7 +771,10 @@ export default function Research() {
             ))}
           </article>
           <article style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 16 }}>
-            <p className="overview-eyebrow">Milestone status</p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <p className="overview-eyebrow">Milestone status</p>
+              {project && <button type="button" className="foundation-primary" onClick={() => setMilestoneModalOpen(true)}><Plus size={13} />Add milestone</button>}
+            </div>
             {(project?.milestones ?? []).length === 0
               ? <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>No milestone history is available.</p>
               : project?.milestones.map((milestone) => (
@@ -470,17 +789,90 @@ export default function Research() {
 
       {referenceModalOpen && (
         <div className="foundation-modal-backdrop" role="presentation" onMouseDown={() => setReferenceModalOpen(false)}>
-          <form className="foundation-modal" onSubmit={createReference} onMouseDown={(event) => event.stopPropagation()}>
-            <header><div><p>Reference library</p><h2>Add reference</h2></div><button type="button" onClick={() => setReferenceModalOpen(false)} aria-label="Close"><X size={18} /></button></header>
-            <label><span>Reference type</span><select name="refType">{['journal_article','book','chapter','conference_paper','thesis','website','report'].map((type) => <option key={type} value={type}>{type.replaceAll('_', ' ')}</option>)}</select></label>
-            <label><span>Title</span><input name="title" required placeholder="Reference title" /></label>
-            <label><span>Authors</span><input name="authors" placeholder="Separate multiple authors with commas" /></label>
-            <label><span>Publication year</span><input name="year" type="number" min="1000" max="2100" placeholder="2027" /></label>
-            <label><span>Journal or container</span><input name="containerTitle" placeholder="Journal, book, conference, or site" /></label>
-            <label><span>DOI</span><input name="doi" placeholder="10.0000/example" /></label>
-            <label><span>URL</span><input name="url" type="url" placeholder="https://..." /></label>
-            <footer><button type="button" className="foundation-secondary" onClick={() => setReferenceModalOpen(false)}>Cancel</button><button type="submit" className="foundation-primary">Add reference</button></footer>
+          <form className="foundation-modal" onSubmit={referenceEditId ? editReference : createReference} onMouseDown={(event) => event.stopPropagation()}>
+            <header><div><p>Reference library</p><h2>{referenceEditId ? 'Edit reference' : 'Add reference'}</h2></div><button type="button" onClick={() => setReferenceModalOpen(false)} aria-label="Close"><X size={18} /></button></header>
+            <label><span>Reference type</span><select name="refType" defaultValue={project?.references.find((reference) => reference.id === referenceEditId)?.refType ?? 'journal_article'}>{['journal_article','book','chapter','conference_paper','thesis','website','report'].map((type) => <option key={type} value={type}>{type.replaceAll('_', ' ')}</option>)}</select></label>
+            <label><span>Title</span><input name="title" required placeholder="Reference title" defaultValue={project?.references.find((reference) => reference.id === referenceEditId)?.title ?? ''} /></label>
+            <label><span>Authors</span><input name="authors" placeholder="Separate multiple authors with commas" defaultValue={project?.references.find((reference) => reference.id === referenceEditId)?.authors.join(', ') ?? ''} /></label>
+            <label><span>Publication year</span><input name="year" type="number" min="1000" max="2100" placeholder="2027" defaultValue={project?.references.find((reference) => reference.id === referenceEditId)?.year ?? ''} /></label>
+            <label><span>Journal or container</span><input name="containerTitle" placeholder="Journal, book, conference, or site" defaultValue={project?.references.find((reference) => reference.id === referenceEditId)?.containerTitle ?? ''} /></label>
+            <label><span>Publisher</span><input name="publisher" placeholder="Publisher" defaultValue={project?.references.find((reference) => reference.id === referenceEditId)?.publisher ?? ''} /></label>
+            <label><span>Volume</span><input name="volume" placeholder="Volume" defaultValue={project?.references.find((reference) => reference.id === referenceEditId)?.volume ?? ''} /></label>
+            <label><span>Issue</span><input name="issue" placeholder="Issue" defaultValue={project?.references.find((reference) => reference.id === referenceEditId)?.issue ?? ''} /></label>
+            <label><span>Pages</span><input name="pages" placeholder="45-62" defaultValue={project?.references.find((reference) => reference.id === referenceEditId)?.pages ?? ''} /></label>
+            <label><span>DOI</span><input name="doi" placeholder="10.0000/example" defaultValue={project?.references.find((reference) => reference.id === referenceEditId)?.doi ?? ''} /></label>
+            <label><span>URL</span><input name="url" type="url" placeholder="https://..." defaultValue={project?.references.find((reference) => reference.id === referenceEditId)?.url ?? ''} /></label>
+            <footer><button type="button" className="foundation-secondary" onClick={() => setReferenceModalOpen(false)}>Cancel</button><button type="submit" className="foundation-primary">{referenceEditId ? 'Save reference' : 'Add reference'}</button></footer>
           </form>
+        </div>
+      )}
+
+      {projectSettingsOpen && project && (
+        <div className="foundation-modal-backdrop" role="presentation" onMouseDown={() => setProjectSettingsOpen(false)}>
+          <form className="foundation-modal" onSubmit={updateProject} onMouseDown={(event) => event.stopPropagation()}>
+            <header><div><p>Project settings</p><h2>Edit research project</h2></div><button type="button" onClick={() => setProjectSettingsOpen(false)} aria-label="Close"><X size={18} /></button></header>
+            <label><span>Project title</span><input name="title" required defaultValue={project.title} /></label>
+            <label><span>Description</span><textarea name="description" required defaultValue={project.description ?? ''} style={{ minHeight: 90, padding: 10, border: '1px solid var(--border-medium)', borderRadius: 8, background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} /></label>
+            <label><span>Status</span><select name="status" defaultValue={project.status}>{['DRAFT','ACTIVE','ON_HOLD','COMPLETED','ARCHIVED'].map((status) => <option key={status} value={status}>{status}</option>)}</select></label>
+            <footer>
+              <button type="button" className="foundation-secondary" onClick={archiveProject}>Archive project</button>
+              <button type="button" className="foundation-secondary" onClick={() => setProjectSettingsOpen(false)}>Cancel</button>
+              <button type="submit" className="foundation-primary">Save settings</button>
+            </footer>
+          </form>
+        </div>
+      )}
+
+      {milestoneModalOpen && (
+        <div className="foundation-modal-backdrop" role="presentation" onMouseDown={() => setMilestoneModalOpen(false)}>
+          <form className="foundation-modal" onSubmit={createMilestone} onMouseDown={(event) => event.stopPropagation()}>
+            <header><div><p>Research planner</p><h2>Add milestone</h2></div><button type="button" onClick={() => setMilestoneModalOpen(false)} aria-label="Close"><X size={18} /></button></header>
+            <label><span>Milestone title</span><input name="title" required placeholder="Literature review draft" /></label>
+            <label><span>Due date</span><input name="dueDate" type="datetime-local" required /></label>
+            <footer><button type="button" className="foundation-secondary" onClick={() => setMilestoneModalOpen(false)}>Cancel</button><button type="submit" className="foundation-primary">Create milestone</button></footer>
+          </form>
+        </div>
+      )}
+
+      {teamModalOpen && (
+        <div className="foundation-modal-backdrop" role="presentation" onMouseDown={() => setTeamModalOpen(false)}>
+          <form className="foundation-modal" onSubmit={addTeamMember} onMouseDown={(event) => event.stopPropagation()}>
+            <header><div><p>Project collaboration</p><h2>Add team member</h2></div><button type="button" onClick={() => setTeamModalOpen(false)} aria-label="Close"><X size={18} /></button></header>
+            <label><span>Membership ID</span><input name="membershipId" required placeholder="mem_..." /></label>
+            <label><span>Role</span><select name="role"><option value="CONTRIBUTOR">Contributor</option><option value="VIEWER">Viewer</option></select></label>
+            <footer><button type="button" className="foundation-secondary" onClick={() => setTeamModalOpen(false)}>Cancel</button><button type="submit" className="foundation-primary">Add member</button></footer>
+          </form>
+        </div>
+      )}
+
+      {supervisorModalOpen && (
+        <div className="foundation-modal-backdrop" role="presentation" onMouseDown={() => setSupervisorModalOpen(false)}>
+          <form className="foundation-modal" onSubmit={assignSupervisor} onMouseDown={(event) => event.stopPropagation()}>
+            <header><div><p>Project supervision</p><h2>Assign supervisor</h2></div><button type="button" onClick={() => setSupervisorModalOpen(false)} aria-label="Close"><X size={18} /></button></header>
+            <label><span>Supervisor membership ID</span><input name="membershipId" required placeholder="mem_..." /></label>
+            <label><span>Starts at</span><input name="startsAt" type="datetime-local" required /></label>
+            <label><span>Ends at (optional)</span><input name="endsAt" type="datetime-local" /></label>
+            <footer><button type="button" className="foundation-secondary" onClick={() => setSupervisorModalOpen(false)}>Cancel</button><button type="submit" className="foundation-primary">Assign supervisor</button></footer>
+          </form>
+        </div>
+      )}
+
+      {editingNoteId && (
+        <div className="foundation-modal-backdrop" role="presentation" onMouseDown={() => setEditingNoteId('')}>
+          <form className="foundation-modal" onSubmit={saveEditedNote} onMouseDown={(event) => event.stopPropagation()}>
+            <header><div><p>Research notes</p><h2>Edit note</h2></div><button type="button" onClick={() => setEditingNoteId('')} aria-label="Close"><X size={18} /></button></header>
+            <textarea name="content" required defaultValue={project?.notes.find((note) => note.id === editingNoteId)?.content ?? ''} style={{ minHeight: 180, padding: 12, border: '1px solid var(--border-medium)', borderRadius: 8, background: 'var(--bg-elevated)', color: 'var(--text-primary)', resize: 'vertical' }} />
+            <footer><button type="button" className="foundation-secondary" onClick={() => setEditingNoteId('')}>Cancel</button><button type="submit" className="foundation-primary">Save note</button></footer>
+          </form>
+        </div>
+      )}
+
+      {paperPreview && (
+        <div className="foundation-modal-backdrop" role="presentation" onMouseDown={() => setPaperPreview(null)}>
+          <article className="foundation-modal" style={{ width: 'min(760px, 100%)', maxHeight: '85vh', overflow: 'auto' }} onMouseDown={(event) => event.stopPropagation()}>
+            <header><div><p>{paperPreview.fileName}</p><h2>{paperPreview.title}</h2></div><button type="button" onClick={() => setPaperPreview(null)} aria-label="Close"><X size={18} /></button></header>
+            <div style={{ whiteSpace: 'pre-wrap', color: 'var(--text-secondary)', fontSize: 13, lineHeight: 1.7 }}>{paperPreview.contentText || 'No extracted text is available for this file.'}</div>
+          </article>
         </div>
       )}
 

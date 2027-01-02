@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { ApiError, notFound } from '../errors.js';
 import { getRequestId, pushNotification, requireAnyPerm, requireAuthMiddleware, requireTenant, } from '../context.js';
 import { formatBibliography, formatCitation } from '../domain/rules.js';
@@ -95,7 +95,10 @@ export function createResearchRouter(store) {
     });
     router.patch('/research/projects/:id', requireAuth, requireTenant, (request, response, next) => {
         try {
-            const { project } = assertProjectAccess(request, String(request.params.id), true);
+            const { project, member } = assertProjectAccess(request, String(request.params.id), true);
+            if (member?.role !== 'OWNER') {
+                throw new ApiError(403, 'FORBIDDEN', 'Only the project owner may edit project settings.');
+            }
             const input = z.object({
                 title: z.string().trim().min(2).optional(),
                 description: z.string().optional(),
@@ -155,6 +158,28 @@ export function createResearchRouter(store) {
             const teamMember = { membershipId: input.membershipId, role: input.role };
             project.members.push(teamMember);
             response.status(201).json({ member: teamMember });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
+    router.patch('/research/projects/:id/members/:membershipId', requireAuth, requireTenant, (request, response, next) => {
+        try {
+            const { project, member } = assertProjectAccess(request, String(request.params.id), true);
+            if (member?.role !== 'OWNER') {
+                throw new ApiError(403, 'FORBIDDEN', 'Only the project owner may manage team roles.');
+            }
+            const input = z.object({
+                role: z.enum(['CONTRIBUTOR', 'VIEWER']),
+            }).parse(request.body);
+            const teamMember = project.members.find((m) => m.membershipId === request.params.membershipId);
+            if (!teamMember)
+                throw notFound(getRequestId(request));
+            if (teamMember.role === 'OWNER') {
+                throw new ApiError(409, 'OWNER_ROLE_IMMUTABLE', 'The project owner role cannot be changed.');
+            }
+            teamMember.role = input.role;
+            response.json({ member: teamMember });
         }
         catch (error) {
             next(error);
@@ -323,6 +348,21 @@ export function createResearchRouter(store) {
             next(error);
         }
     });
+    router.delete('/research/projects/:id/notes/:noteId', requireAuth, requireTenant, (request, response, next) => {
+        try {
+            const { project } = assertProjectAccess(request, String(request.params.id), true);
+            const note = project.notes.find((n) => n.id === request.params.noteId);
+            if (!note || (note.isPrivate && note.authorId !== request.appAuth.userId)) {
+                throw notFound(getRequestId(request));
+            }
+            const index = project.notes.findIndex((n) => n.id === request.params.noteId);
+            project.notes.splice(index, 1);
+            response.json({ removed: true });
+        }
+        catch (error) {
+            next(error);
+        }
+    });
     // Papers & Versioned Reviews (RES-008, RES-014, RES-015, AC-RES-007, AC-RES-015, AC-RES-016)
     router.post('/research/projects/:id/papers', requireAuth, requireTenant, (request, response, next) => {
         try {
@@ -445,7 +485,11 @@ export function createResearchRouter(store) {
                     throw new ApiError(409, 'DUPLICATE_DOI', `Reference with DOI ${input.doi} already exists in this project.`);
                 }
             }
-            const ref = { id: `ref_${randomUUID().slice(0, 8)}`, ...input };
+            const ref = {
+                id: `ref_${randomUUID().slice(0, 8)}`,
+                ...input,
+                provenance: { sourceProvider: 'MANUAL', importedAt: new Date().toISOString() },
+            };
             project.references.push(ref);
             response.status(201).json({ reference: ref });
         }
@@ -460,13 +504,24 @@ export function createResearchRouter(store) {
             if (!ref)
                 throw notFound(getRequestId(request));
             const input = z.object({
+                refType: z.enum(['journal_article', 'book', 'chapter', 'conference_paper', 'thesis', 'website', 'report']).optional(),
                 title: z.string().trim().min(1).optional(),
                 authors: z.array(z.string()).optional(),
                 year: z.number().int().nullable().optional(),
                 containerTitle: z.string().nullable().optional(),
                 publisher: z.string().nullable().optional(),
-                doi: z.string().nullable().optional(),
+                volume: z.string().nullable().optional(),
+                issue: z.string().nullable().optional(),
+                pages: z.string().nullable().optional(),
+                doi: z.string().trim().nullable().optional(),
+                url: z.string().nullable().optional(),
             }).parse(request.body);
+            if (input.doi !== undefined && input.doi) {
+                const duplicate = project.references.find((r) => r.id !== ref.id && r.doi?.toLowerCase() === input.doi.toLowerCase());
+                if (duplicate) {
+                    throw new ApiError(409, 'DUPLICATE_DOI', `Reference with DOI ${input.doi} already exists in this project.`);
+                }
+            }
             Object.assign(ref, input);
             // Editing a Confirmed or Imported reference resets it to Unconfirmed (AC-RES-011)
             ref.verificationState = 'UNCONFIRMED';
@@ -523,7 +578,7 @@ export function createResearchRouter(store) {
                     institutionId,
                     userId,
                     zoteroUserId: input.zoteroUserId,
-                    apiKey: input.apiKey,
+                    credentialDigest: createHash('sha256').update(input.apiKey).digest('hex'),
                     accountName: input.accountName,
                     libraries: [{ id: input.zoteroUserId, name: 'My Library', type: 'user', version: 0 }],
                     collections: [],
@@ -533,7 +588,7 @@ export function createResearchRouter(store) {
             }
             else {
                 connection.zoteroUserId = input.zoteroUserId;
-                connection.apiKey = input.apiKey;
+                connection.credentialDigest = createHash('sha256').update(input.apiKey).digest('hex');
                 connection.accountName = input.accountName;
                 connection.lastSyncStatus = 'CONNECTED';
                 connection.lastSyncError = undefined;
@@ -583,7 +638,19 @@ export function createResearchRouter(store) {
             let imported = 0;
             let duplicates = 0;
             for (const importedRef of input.references) {
-                const duplicate = project.references.find((r) => (importedRef.doi && r.doi?.toLowerCase() === importedRef.doi.toLowerCase()));
+                const normalizedTitle = importedRef.title.trim().toLowerCase().replace(/\s+/g, ' ');
+                const duplicate = project.references.find((r) => {
+                    if (r.provenance?.sourceProvider === 'ZOTERO'
+                        && r.provenance.externalLibraryId === (importedRef.libraryId ?? connection.zoteroUserId)
+                        && r.provenance.externalItemId === importedRef.itemKey)
+                        return true;
+                    if (importedRef.doi && r.doi?.toLowerCase() === importedRef.doi.toLowerCase())
+                        return true;
+                    const metadataTitle = r.title.trim().toLowerCase().replace(/\s+/g, ' ');
+                    const sameAuthors = importedRef.authors.length > 0
+                        && r.authors.some((author) => importedRef.authors.map((a) => a.toLowerCase()).includes(author.toLowerCase()));
+                    return metadataTitle === normalizedTitle && sameAuthors && r.year === importedRef.year;
+                });
                 if (duplicate) {
                     duplicates += 1;
                     continue;
@@ -599,6 +666,14 @@ export function createResearchRouter(store) {
                     doi: importedRef.doi,
                     url: importedRef.url,
                     verificationState: 'IMPORTED',
+                    provenance: {
+                        sourceProvider: 'ZOTERO',
+                        externalLibraryId: importedRef.libraryId ?? connection.zoteroUserId,
+                        externalItemId: importedRef.itemKey,
+                        importedAt: new Date().toISOString(),
+                        lastSyncedAt: new Date().toISOString(),
+                        libraryVersion: importedRef.libraryVersion,
+                    },
                 });
                 imported += 1;
             }
