@@ -308,6 +308,8 @@ model Institution {
   researchProjects      ResearchProject[]
   researchNotes         ResearchNote[]
   researchReferences    ResearchReference[]
+  zoteroCredentials     ZoteroCredential[]
+  zoteroSyncJobs        ZoteroSyncJob[]
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
 }
@@ -1261,6 +1263,8 @@ model ResearchProject {
   notes         ResearchNote[]
   references    ResearchReference[]
   tags          ResearchTag[]
+  annotations   ResearchAnnotation[]
+  literatureReviews LiteratureReview[]
   createdAt     DateTime               @default(now())
   updatedAt     DateTime               @updatedAt
 
@@ -1325,6 +1329,7 @@ model ResearchPaper {
   readingStatus String          @default("TO_READ")
   project       ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
   versions      PaperVersion[]
+  annotations   ResearchAnnotation[]
 
   @@index([projectId])
 }
@@ -1383,6 +1388,12 @@ model ResearchReference {
   doi               String?
   url               String?
   verificationState VerificationState @default(UNCONFIRMED)
+  sourceProvider    String            @default("MANUAL")
+  externalLibraryId String?
+  externalItemId    String?
+  importedAt        DateTime?
+  lastSyncedAt      DateTime?
+  libraryVersion    Int?
   institution       Institution       @relation(fields: [institutionId], references: [id], onDelete: Cascade)
   project           ResearchProject   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   createdAt         DateTime          @default(now())
@@ -1390,6 +1401,7 @@ model ResearchReference {
 
   @@index([institutionId, projectId])
   @@index([projectId, doi])
+  @@unique([projectId, externalLibraryId, externalItemId])
 }
 
 model ResearchTag {
@@ -1399,6 +1411,96 @@ model ResearchTag {
   project   ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, name])
+}
+
+model ZoteroCredential {
+  id                  String          @id @default(cuid())
+  institutionId       String
+  userId              String
+  zoteroUserId        String?
+  encryptedAccessToken String?
+  encryptedRefreshToken String?
+  accountName         String?
+  tokenExpiresAt      DateTime?
+  institution         Institution     @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  libraries           ZoteroLibrary[]
+  syncJobs            ZoteroSyncJob[]
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@unique([institutionId, userId])
+  @@index([institutionId, zoteroUserId])
+}
+
+model ZoteroLibrary {
+  id            String            @id @default(cuid())
+  credentialId  String
+  externalId    String
+  name          String
+  type          String
+  version       Int               @default(0)
+  credential    ZoteroCredential  @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  collections   ZoteroCollection[]
+
+  @@unique([credentialId, externalId])
+}
+
+model ZoteroCollection {
+  id         String        @id @default(cuid())
+  libraryId  String
+  externalKey String
+  name       String
+  parentKey  String?
+  library    ZoteroLibrary @relation(fields: [libraryId], references: [id], onDelete: Cascade)
+
+  @@unique([libraryId, externalKey])
+  @@index([libraryId, parentKey])
+}
+
+model ZoteroSyncJob {
+  id            String           @id @default(cuid())
+  institutionId String
+  credentialId  String
+  status        String           @default("QUEUED")
+  cursor        String?
+  startedAt     DateTime?
+  completedAt   DateTime?
+  error         String?
+  institution   Institution      @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  credential    ZoteroCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([institutionId, credentialId, status])
+}
+
+model ResearchAnnotation {
+  id        String        @id @default(cuid())
+  projectId String
+  paperId   String
+  versionId String
+  authorId  String
+  page      Int
+  anchorText String?
+  body      String
+  project   ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  paper     ResearchPaper @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId, paperId, versionId, page])
+}
+
+model LiteratureReview {
+  id        String          @id @default(cuid())
+  projectId String
+  title     String
+  columns   Json            @default("[]")
+  project   ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@index([projectId])
 }
 
 model AttendanceSheetTemplate {

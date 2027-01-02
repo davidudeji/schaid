@@ -43,6 +43,13 @@ interface ResearchProject {
       lastSyncedAt?: string;
     };
   }>;
+  capabilities?: {
+    canManageProject: boolean;
+    canManageTeam: boolean;
+    canCreateMilestones: boolean;
+    canReviewMilestones: boolean;
+    canMutate: boolean;
+  };
 }
 
 export default function Research() {
@@ -61,6 +68,7 @@ export default function Research() {
   const [notice, setNotice] = useState('');
   const [project, setProject] = useState<ResearchProject | null>(null);
   const [projects, setProjects] = useState<ResearchProject[]>([]);
+  const [membershipOptions, setMembershipOptions] = useState<Array<{ id: string; user?: { name?: string; email?: string } | null }>>([]);
   const [zoteroStatus, setZoteroStatus] = useState<{
     connected: boolean;
     accountName?: string;
@@ -93,6 +101,9 @@ export default function Research() {
       });
     apiFetch<typeof zoteroStatus>('/research/zotero/status')
       .then((status) => { if (!cancelled) setZoteroStatus(status); })
+      .catch(() => undefined);
+    apiFetch<{ items: Array<{ id: string; user?: { name?: string; email?: string } | null }> }>('/memberships')
+      .then(({ items }) => { if (!cancelled) setMembershipOptions(items); })
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, []);
@@ -188,12 +199,14 @@ export default function Research() {
     if (!project || !editingNoteId) return;
     const form = new FormData(event.currentTarget);
     const content = String(form.get('content') ?? '').trim();
+    const title = String(form.get('title') ?? '').trim();
+    const isPrivate = form.get('isPrivate') === 'on';
     const note = project.notes.find((item) => item.id === editingNoteId);
     if (!note) return;
     try {
       const result = await apiFetch<{ note: ResearchProject['notes'][number] }>(
         `/research/projects/${project.id}/notes/${editingNoteId}`,
-        { method: 'PATCH', body: JSON.stringify({ content, expectedVersion: note.version }) },
+        { method: 'PATCH', body: JSON.stringify({ title, content, isPrivate, expectedVersion: note.version }) },
       );
       setProject((current) => current ? {
         ...current,
@@ -215,6 +228,36 @@ export default function Research() {
     } catch (error) {
       setNotice(error instanceof ApiClientError ? error.message : 'Unable to delete research note.');
     }
+  }
+
+  function exportReferencesCsv() {
+    if (!project) return;
+    const escapeCsv = (value: string | number | null | undefined) => {
+      const text = value == null ? '' : String(value);
+      return `"${text.replaceAll('"', '""')}"`;
+    };
+    const header = ['Type', 'Title', 'Authors', 'Year', 'Container', 'Publisher', 'Volume', 'Issue', 'Pages', 'DOI', 'URL'];
+    const rows = project.references.map((reference) => [
+      reference.refType,
+      reference.title,
+      reference.authors.join('; '),
+      reference.year,
+      reference.containerTitle,
+      reference.publisher,
+      reference.volume,
+      reference.issue,
+      reference.pages,
+      reference.doi,
+      reference.url,
+    ]);
+    const csv = [header, ...rows].map((row) => row.map((value) => escapeCsv(value)).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${project.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-references.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
   }
 
   function exportNotes() {
@@ -484,7 +527,7 @@ export default function Research() {
           )}
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          {project && <button className="foundation-secondary" type="button" onClick={() => setProjectSettingsOpen(true)}>Project settings</button>}
+          {project?.capabilities?.canManageProject && <button className="foundation-secondary" type="button" onClick={() => setProjectSettingsOpen(true)}>Project settings</button>}
           <button className="foundation-primary" type="button" onClick={() => setModalOpen(true)}><Plus size={15} /> New project</button>
         </div>
       </header>
@@ -540,7 +583,7 @@ export default function Research() {
                           <strong style={{ color: 'var(--text-primary)', fontSize: 12 }}>{milestone.title}</strong>
                           <div style={{ display: 'grid', gap: 6, justifyItems: 'end' }}>
                             <span className="status-badge status-pending">{milestone.status}</span>
-                            {project?.supervisors.length ? (
+                            {project?.capabilities?.canReviewMilestones ? (
                               <div style={{ display: 'flex', gap: 6 }}>
                                 <button type="button" className="foundation-secondary" onClick={() => reviewMilestone(milestone.id, 'APPROVED')}>Approve</button>
                                 <button type="button" className="foundation-secondary" onClick={() => reviewMilestone(milestone.id, 'CHANGES_REQUESTED')}>Changes</button>
@@ -591,6 +634,7 @@ export default function Research() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
               <Search size={14} style={{ color: 'var(--text-muted)' }} />
               <input value={referenceSearch} onChange={(event) => setReferenceSearch(event.target.value)} placeholder="Search references" style={{ flex: 1, height: 34, border: 'none', background: 'transparent', color: 'var(--text-primary)', outline: 'none' }} />
+              <button type="button" className="foundation-secondary" onClick={exportReferencesCsv} disabled={!project || project.references.length === 0}>Export CSV</button>
               <button type="button" className="foundation-primary" onClick={() => { setReferenceEditId(''); setReferenceModalOpen(true); }} disabled={!project}><Plus size={13} />Add reference</button>
             </div>
             <div className="institution-table-head" style={{ gridTemplateColumns: '2fr 1fr 100px 84px' }}><span>Reference</span><span>Type</span><span>State</span><span /></div>
@@ -711,8 +755,8 @@ export default function Research() {
               <h2 style={{ margin: 0, fontSize: 16 }}>{project?.title ?? 'Research project'}</h2>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              {project && <button type="button" className="foundation-secondary" onClick={() => setTeamModalOpen(true)}>Add member</button>}
-              {project && <button type="button" className="foundation-secondary" onClick={() => setSupervisorModalOpen(true)}>Assign supervisor</button>}
+              {project?.capabilities?.canManageTeam && <button type="button" className="foundation-secondary" onClick={() => setTeamModalOpen(true)}>Add member</button>}
+              {project?.capabilities?.canManageTeam && <button type="button" className="foundation-secondary" onClick={() => setSupervisorModalOpen(true)}>Assign supervisor</button>}
               <Users size={18} style={{ color: 'var(--text-muted)' }} />
             </div>
           </div>
@@ -726,7 +770,7 @@ export default function Research() {
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 {member.role === 'OWNER' ? (
                   <span className="status-badge status-active">OWNER</span>
-                ) : (
+                ) : project?.capabilities?.canManageTeam ? (
                   <>
                     <select
                       aria-label={`Role for ${member.membershipId}`}
@@ -739,6 +783,8 @@ export default function Research() {
                     </select>
                     <button type="button" className="foundation-secondary" onClick={() => removeTeamMember(member.membershipId)}>Remove</button>
                   </>
+                ) : (
+                  <span className="status-badge status-pending">{member.role}</span>
                 )}
               </div>
             </article>
@@ -773,7 +819,7 @@ export default function Research() {
           <article style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <p className="overview-eyebrow">Milestone status</p>
-              {project && <button type="button" className="foundation-primary" onClick={() => setMilestoneModalOpen(true)}><Plus size={13} />Add milestone</button>}
+              {project?.capabilities?.canCreateMilestones && <button type="button" className="foundation-primary" onClick={() => setMilestoneModalOpen(true)}><Plus size={13} />Add milestone</button>}
             </div>
             {(project?.milestones ?? []).length === 0
               ? <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>No milestone history is available.</p>
@@ -838,7 +884,16 @@ export default function Research() {
         <div className="foundation-modal-backdrop" role="presentation" onMouseDown={() => setTeamModalOpen(false)}>
           <form className="foundation-modal" onSubmit={addTeamMember} onMouseDown={(event) => event.stopPropagation()}>
             <header><div><p>Project collaboration</p><h2>Add team member</h2></div><button type="button" onClick={() => setTeamModalOpen(false)} aria-label="Close"><X size={18} /></button></header>
-            <label><span>Membership ID</span><input name="membershipId" required placeholder="mem_..." /></label>
+            <label><span>Team member</span>
+              <select name="membershipId" required>
+                <option value="">Select a member</option>
+                {membershipOptions.map((membership) => (
+                  <option key={membership.id} value={membership.id}>
+                    {membership.user?.name || membership.user?.email || membership.id}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label><span>Role</span><select name="role"><option value="CONTRIBUTOR">Contributor</option><option value="VIEWER">Viewer</option></select></label>
             <footer><button type="button" className="foundation-secondary" onClick={() => setTeamModalOpen(false)}>Cancel</button><button type="submit" className="foundation-primary">Add member</button></footer>
           </form>
@@ -849,7 +904,18 @@ export default function Research() {
         <div className="foundation-modal-backdrop" role="presentation" onMouseDown={() => setSupervisorModalOpen(false)}>
           <form className="foundation-modal" onSubmit={assignSupervisor} onMouseDown={(event) => event.stopPropagation()}>
             <header><div><p>Project supervision</p><h2>Assign supervisor</h2></div><button type="button" onClick={() => setSupervisorModalOpen(false)} aria-label="Close"><X size={18} /></button></header>
-            <label><span>Supervisor membership ID</span><input name="membershipId" required placeholder="mem_..." /></label>
+            <label><span>Supervisor</span>
+              <select name="membershipId" required>
+                <option value="">Select a supervisor</option>
+                {membershipOptions
+                  .filter((membership) => membership.id !== project?.members.find((member) => member.role === 'OWNER')?.membershipId)
+                  .map((membership) => (
+                    <option key={membership.id} value={membership.id}>
+                      {membership.user?.name || membership.user?.email || membership.id}
+                    </option>
+                  ))}
+              </select>
+            </label>
             <label><span>Starts at</span><input name="startsAt" type="datetime-local" required /></label>
             <label><span>Ends at (optional)</span><input name="endsAt" type="datetime-local" /></label>
             <footer><button type="button" className="foundation-secondary" onClick={() => setSupervisorModalOpen(false)}>Cancel</button><button type="submit" className="foundation-primary">Assign supervisor</button></footer>
@@ -861,7 +927,12 @@ export default function Research() {
         <div className="foundation-modal-backdrop" role="presentation" onMouseDown={() => setEditingNoteId('')}>
           <form className="foundation-modal" onSubmit={saveEditedNote} onMouseDown={(event) => event.stopPropagation()}>
             <header><div><p>Research notes</p><h2>Edit note</h2></div><button type="button" onClick={() => setEditingNoteId('')} aria-label="Close"><X size={18} /></button></header>
+            <input name="title" required defaultValue={project?.notes.find((note) => note.id === editingNoteId)?.title ?? ''} />
             <textarea name="content" required defaultValue={project?.notes.find((note) => note.id === editingNoteId)?.content ?? ''} style={{ minHeight: 180, padding: 12, border: '1px solid var(--border-medium)', borderRadius: 8, background: 'var(--bg-elevated)', color: 'var(--text-primary)', resize: 'vertical' }} />
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input name="isPrivate" type="checkbox" defaultChecked={project?.notes.find((note) => note.id === editingNoteId)?.isPrivate ?? false} />
+              Private personal note
+            </label>
             <footer><button type="button" className="foundation-secondary" onClick={() => setEditingNoteId('')}>Cancel</button><button type="submit" className="foundation-primary">Save note</button></footer>
           </form>
         </div>

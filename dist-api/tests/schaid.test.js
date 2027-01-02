@@ -545,6 +545,37 @@ test('API Acceptance: AUTH, TEN, ADMIN, CAL, LMS, TEACH, RES', async () => {
             body: JSON.stringify({ membershipId: 'mem_lecturer_unn', role: 'CONTRIBUTOR' }),
         });
         assert.equal(addMember.status, 201);
+        const changeMemberRole = await api('/research/projects/proj_1/members/mem_lecturer_unn', {
+            method: 'PATCH',
+            token: studentToken,
+            body: JSON.stringify({ role: 'VIEWER' }),
+        });
+        assert.equal(changeMemberRole.status, 200);
+        assert.equal(changeMemberRole.data.member.role, 'VIEWER');
+        const editReference = await api('/research/projects/proj_1/references/ref_1', {
+            method: 'PATCH',
+            token: studentToken,
+            body: JSON.stringify({
+                title: 'A Framework for Verifiable Institutional Data Systems',
+                volume: '12',
+                issue: '3',
+                pages: '45-70',
+                url: 'https://example.org/verifiable-data',
+            }),
+        });
+        assert.equal(editReference.status, 200);
+        const editNote = await api('/research/projects/proj_1/notes/rnote_1', {
+            method: 'PATCH',
+            token: studentToken,
+            body: JSON.stringify({
+                title: 'Updated Thesis Outline',
+                content: 'Updated private thesis findings.',
+                isPrivate: true,
+                expectedVersion: 1,
+            }),
+        });
+        assert.equal(editNote.status, 200);
+        assert.equal(editNote.data.note.title, 'Updated Thesis Outline');
         // Course Module: Material Upload + Text Extraction + Study Progress + Discussions
         const lecturerLogin = await api('/auth/login', {
             method: 'POST',

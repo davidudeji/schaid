@@ -1,59 +1,61 @@
 # Research Module Implementation Plan
 
-This is the prioritized audit-first plan. It does not represent implemented feature completion.
+This plan starts after the audit gate and is not implemented feature completion.
 
 ## P0 — Safety and Persistence
 
-1. Add normalized Prisma models for projects, memberships, supervisors, milestones, tasks, papers, versions, annotations, notes, references, collections, tags, and Zotero connections.
-2. Replace in-memory research mutations with tenant-scoped database repository operations.
-3. Remove plaintext API-key/Zotero credential storage design and implement an encrypted credential store or OAuth token vault.
-4. Add database constraints for duplicate DOI/item key/library provenance and tenant ownership.
-5. Add integration tests for tenant isolation and restart persistence.
+1. Reuse and extend the existing Prisma project, member, supervisor, milestone, task, paper, note, and reference models.
+2. Replace in-memory research mutations with tenant-scoped Prisma repository operations.
+3. Add institution ownership to every project child and enforce cascades.
+4. Add unique constraints for project/member, DOI, item-key/library provenance, and paper version/checksum combinations.
+5. Implement a real encrypted credential or OAuth token store; remove payload-import API-key design.
+6. Add restart-persistence and cross-tenant integration tests.
 
-## P1 — Repair Existing UI and Working APIs
+## P1 — Repair existing UI and APIs
 
-1. Add project selection/switching and selected-project state.
-2. Add owner-gated project edit/archive controls.
-3. Add reference details/edit modal and complete metadata fields.
-4. Add team add/remove/role controls and supervisor assignment UI.
-5. Add milestone creation and supervisor review controls.
-6. Add note edit/delete/export/autosave UI with optimistic concurrency handling.
-7. Wire library paper Open to signed file retrieval and an in-app PDF viewer.
-8. Replace audit-only Zotero placeholders with real connection or clearly disable the control until OAuth exists.
+1. Hide or disable project/team/supervisor controls for unauthorized roles.
+2. Replace raw membership IDs with scoped member/supervisor discovery.
+3. Reload canonical project detail after create/update/archive and role changes.
+4. Complete reference create/edit validation and duplicate error presentation.
+5. Improve note title/privacy editing and optimistic conflict resolution.
+6. Replace the paper extracted-text modal with an authorized PDF viewer.
+7. Clearly remain in disabled Zotero safety state until OAuth exists.
 
-## P2 — Zotero Foundation
+## P2 — Zotero foundation
 
-1. Implement OAuth/Web API credential exchange server-side.
+1. Implement OAuth authorization and server-side callback/token exchange.
 2. Retrieve personal/group libraries and collections.
-3. Add collection preview and selected-item/import workflows.
-4. Persist provenance: provider, library ID, item key, import date, sync date, and library version.
+3. Add collection preview and selected-item import.
+4. Persist provider, library ID, item key, import/sync dates, and library version.
 5. Implement item-key, DOI, and normalized metadata duplicate detection.
-6. Add paginated synchronization, incremental version tracking, retry, cancellation, history, and error reporting.
+6. Add pagination, incremental sync, retry, cancellation, history, and errors.
 
-## P3 — PDF and Note Features
+## P3 — PDF and notes
 
 1. Integrate PDF.js or an existing suitable viewer.
-2. Support page navigation, zoom, search, thumbnails, download, and print where permitted.
+2. Add page navigation, zoom, search, thumbnails, download, and permitted print.
 3. Persist text anchors and page-specific annotations.
-4. Add annotation editing/deletion/navigation/search/export.
-5. Add note folders, rich text/Markdown, links to references/PDF annotations, search, and export.
+4. Add annotation edit/delete/navigation/search/export.
+5. Add note folders, rich text/Markdown, reference/PDF links, search, and export.
 
-## P4 — Citations and Literature Review
+## P4 — Citations and literature review
 
-1. Complete CSL-compatible citation/bibliography support.
+1. Add complete CSL-compatible citation and bibliography support.
 2. Add citation insertion and structured citation identifiers.
-3. Add literature review records and a customizable comparison matrix.
+3. Add literature review records and a configurable comparison matrix.
 4. Add CSV/XLSX export.
 
 ## P5 — Collaboration and AI
 
-1. Add complete role and granular permission enforcement.
-2. Add research activity and review comments.
-3. Implement source-grounded paper summarization and gap analysis.
-4. Ensure private resources cannot enter AI context and every claim is attributable to source passages.
+1. Implement granular role and permission checks.
+2. Add activity history and review comments.
+3. Implement source-grounded summarization and gap analysis.
+4. Prevent private resources from entering AI context and attribute claims to source passages.
 
-## P6 — Quality and Final Validation
+## P6 — Quality and final validation
 
-1. Add component/API tests for every inventoried control.
-2. Run responsive, accessibility, console/network, and permission testing.
-3. Run API and build suites, then document any remaining known limitations.
+1. Add focused API tests for every mutation and role matrix.
+2. Add browser tests for every inventoried control.
+3. Test loading, empty, validation, network, confirmation, responsive, accessibility, and console states.
+4. Run API, web build, migrations, and test suites.
+5. Document remaining limitations in the implementation report.

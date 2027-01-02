@@ -1,8 +1,29 @@
 # Module Audit and Implementation Specification
 
+## Module Selection
+
+Set the target module before starting the audit:
+
+```yaml
+module_name: "learning workspace"
+module_slug: "<MODULE_SLUG>"
+module_route: "<MODULE_ROUTE>"
+primary_spec: "<MODULE_SPEC_PATH>"
+```
+
+
+
+The values in `Module Selection` replace the placeholders below and determine the audit filenames:
+
+- `learning workspace` — human-readable module name
+- `module_slug` — filename and route-identifier prefix
+- `module_route` — exact route or routes to audit
+- `primary_spec` — optional path to the module PRD or implementation specification
+
+
 ## Purpose
 
-Use this specification to audit an existing Schaid module before making feature changes. Replace `learning workspace` and `<MODULE_ROUTE>` with the target module, or select the module from the Schaid workspace.
+Use this specification to audit an existing Schaid module before making feature changes. Set `module_name`, `module_slug`, `module_route`, and `primary_spec` at the top before discovery.
 
 Example modules include Research Management, Learning Workspace, Courses, Attendance, Grades, Administration, Tasks, Finance, and Human Resources.
 

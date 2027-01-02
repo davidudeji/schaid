@@ -53,14 +53,27 @@ export function createResearchRouter(store) {
     });
     router.get('/research/projects/:id', requireAuth, requireTenant, (request, response, next) => {
         try {
-            const { project } = assertProjectAccess(request, String(request.params.id));
+            const { project, member, supervisor } = assertProjectAccess(request, String(request.params.id));
             const now = Date.now();
             const milestones = project.milestones.map((m) => ({
                 ...m,
                 overdue: m.status !== 'APPROVED' && Date.parse(m.dueDate) < now,
             }));
             const notes = project.notes.filter((n) => !n.isPrivate || n.authorId === request.appAuth.userId);
-            response.json({ project: { ...project, milestones, notes } });
+            response.json({
+                project: {
+                    ...project,
+                    milestones,
+                    notes,
+                    capabilities: {
+                        canManageProject: member?.role === 'OWNER',
+                        canManageTeam: member?.role === 'OWNER',
+                        canCreateMilestones: member?.role === 'OWNER' || member?.role === 'CONTRIBUTOR',
+                        canReviewMilestones: Boolean(supervisor),
+                        canMutate: member?.role !== 'VIEWER',
+                    },
+                },
+            });
         }
         catch (error) {
             next(error);
@@ -323,7 +336,9 @@ export function createResearchRouter(store) {
                 throw notFound(getRequestId(request));
             }
             const input = z.object({
-                content: z.string().min(1),
+                title: z.string().trim().min(1).optional(),
+                content: z.string().min(1).optional(),
+                isPrivate: z.boolean().optional(),
                 expectedVersion: z.number().int().min(1),
             }).parse(request.body);
             if (input.expectedVersion !== note.version) {
@@ -339,7 +354,12 @@ export function createResearchRouter(store) {
                 });
                 return;
             }
-            note.content = input.content;
+            if (input.title !== undefined)
+                note.title = input.title;
+            if (input.content !== undefined)
+                note.content = input.content;
+            if (input.isPrivate !== undefined)
+                note.isPrivate = input.isPrivate;
             note.version += 1;
             note.updatedAt = new Date().toISOString();
             response.json({ note });
